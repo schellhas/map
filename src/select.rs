@@ -1,7 +1,7 @@
 //! Selecting things on the map: hit testing, box selection, the selection set and search by name.
 
 use crate::geom::{distance_to_path, Bounds, Point, Polygon};
-use crate::world::{AreaLevel, Building, GreenKind, Id, River, Road, RoadClass, World};
+use crate::world::{AreaLevel, Building, Id, River, Road, RoadClass, World};
 
 /// A reference to one thing in the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -110,10 +110,9 @@ pub fn pick(world: &World, p: Point, tolerance_m: f32, level: AreaLevel) -> Opti
         world.rivers.iter().find(reaches).map(|r| Object::River(r.id))
     };
     let lake = || world.lakes.iter().find(|l| l.outline.contains(p)).map(|l| Object::Lake(l.id));
-    // The smallest land cover wins: a forest over the plain it lies on. The plain itself is the
-    // background of the map and cannot be picked, so a click on it clears the selection.
+    // The smallest land cover wins: a forest over the plain it lies on.
     let green = || {
-        let covering = world.greens.iter().filter(|g| g.kind != GreenKind::Plain && g.outline.contains(p));
+        let covering = world.greens.iter().filter(|g| g.outline.contains(p));
         covering.min_by(|a, b| a.outline.area().total_cmp(&b.outline.area())).map(|g| Object::Green(g.id))
     };
 
@@ -145,7 +144,7 @@ pub fn pick_in(world: &World, area: Bounds, level: AreaLevel) -> Vec<Object> {
     found.extend(world.rails.iter().filter(|r| inside(&r.path)).map(|r| Object::Rail(r.id)));
     found.extend(world.rivers.iter().filter(|r| inside(&r.path)).map(|r| Object::River(r.id)));
     found.extend(world.lakes.iter().filter(|l| inside(&l.outline.points)).map(|l| Object::Lake(l.id)));
-    found.extend(world.greens.iter().filter(|g| g.kind != GreenKind::Plain && inside(&g.outline.points)).map(|g| Object::Green(g.id)));
+    found.extend(world.greens.iter().filter(|g| inside(&g.outline.points)).map(|g| Object::Green(g.id)));
     match level {
         AreaLevel::City => found.extend(world.cities.iter().filter(|a| inside(&a.outline.points)).map(|a| Object::City(a.id))),
         AreaLevel::District => found.extend(world.districts.iter().filter(|a| inside(&a.outline.points)).map(|a| Object::District(a.id))),
@@ -246,11 +245,16 @@ mod tests {
         assert_eq!(pick(&w, b.footprint.center, 1.0, AreaLevel::Ward), Some(Object::Building(b.id)));
     }
 
-    /// A point that nothing but the plain lies under.
-    fn empty_spot(w: &World) -> Point {
+    /// A point beyond the edge of the map: nothing is there.
+    fn off_the_map() -> Point {
+        Point::new(-50.0, -50.0)
+    }
+
+    /// A point on open land: nothing but the plain lies under it.
+    fn open_land(w: &World) -> Point {
         (0..30)
             .flat_map(|x| (0..22).map(move |y| Point::new(60.0 + x as f32 * 130.0, 60.0 + y as f32 * 130.0)))
-            .find(|&p| pick(w, p, 1.0, AreaLevel::Ward).is_none())
+            .find(|&p| matches!(pick(w, p, 1.0, AreaLevel::Ward), Some(Object::Green(id)) if w.green(id).unwrap().kind == crate::world::GreenKind::Plain))
             .expect("a map has open land")
     }
 
@@ -291,9 +295,11 @@ mod tests {
     }
 
     #[test]
-    fn clicking_the_open_plain_picks_nothing() {
+    fn clicking_the_open_plain_picks_the_plain_but_beyond_the_map_nothing() {
         let w = world();
-        assert_eq!(pick(&w, empty_spot(&w), 1.0, AreaLevel::Ward), None);
+        let p = open_land(&w);
+        assert!(matches!(pick(&w, p, 1.0, AreaLevel::Ward), Some(Object::Green(_))));
+        assert_eq!(pick(&w, off_the_map(), 1.0, AreaLevel::Ward), None);
     }
 
     #[test]
@@ -322,7 +328,10 @@ mod tests {
         let area = Bounds::enclosing(&ward.outline.points);
         let found = pick_in(&w, area, AreaLevel::Ward);
         let buildings: Vec<_> = found.iter().filter_map(|o| if let Object::Building(id) = o { Some(*id) } else { None }).collect();
-        assert!(w.buildings_in(ward.id).all(|b| buildings.contains(&b.id)));
+        let inside: Vec<_> = w.buildings.iter().filter(|b| area.encloses(&Bounds::enclosing(&b.footprint.corners()))).collect();
+        assert!(!inside.is_empty());
+        assert!(inside.iter().all(|b| buildings.contains(&b.id)));
+        assert!(buildings.iter().all(|id| w.building(*id).is_some_and(|b| area.encloses(&Bounds::enclosing(&b.footprint.corners())))));
         assert!(found.contains(&Object::Ward(ward.id)));
         assert!(!found.contains(&Object::City(w.cities[0].id)));
     }
@@ -330,7 +339,8 @@ mod tests {
     #[test]
     fn an_empty_box_selects_nothing() {
         let w = world();
-        let p = empty_spot(&w);
+        // A small box on open land holds nothing completely: the plain is bigger than the box.
+        let p = open_land(&w);
         assert!(pick_in(&w, Bounds::new(p.x - 5.0, p.y - 5.0, 10.0, 10.0), AreaLevel::Ward).is_empty());
     }
 

@@ -1,7 +1,7 @@
 use super::Id;
 use crate::geom::Rect;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Usage {
     Housing,
     Health,

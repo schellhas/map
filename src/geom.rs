@@ -27,6 +27,121 @@ pub fn path_length(path: &[Point]) -> f32 {
     path.windows(2).map(|s| s[0].distance(s[1])).sum()
 }
 
+/// The polyline moved sideways by `offset` metres (positive is to the right of the direction of
+/// travel on a y-down map). Corners are mitred, with the sharpest ones limited.
+pub fn offset_path(path: &[Point], offset: f32) -> Vec<Point> {
+    let normal = |a: Point, b: Point| {
+        let len = a.distance(b).max(1e-6);
+        ((a.y - b.y) / len, (b.x - a.x) / len)
+    };
+    (0..path.len())
+        .map(|i| {
+            let before = (i > 0).then(|| normal(path[i - 1], path[i]));
+            let after = (i + 1 < path.len()).then(|| normal(path[i], path[i + 1]));
+            let (nx, ny) = match (before, after) {
+                (Some(a), Some(b)) => {
+                    let (mx, my) = (a.0 + b.0, a.1 + b.1);
+                    let len = mx.hypot(my).max(1e-6);
+                    let (mx, my) = (mx / len, my / len);
+                    // Stretch across a corner so that the line keeps its distance, but not wildly.
+                    let stretch = 1.0 / (mx * a.0 + my * a.1).max(0.5);
+                    (mx * stretch, my * stretch)
+                }
+                (Some(n), None) | (None, Some(n)) => n,
+                (None, None) => (0.0, 0.0),
+            };
+            Point::new(path[i].x + nx * offset, path[i].y + ny * offset)
+        })
+        .collect()
+}
+
+/// Where the segments `a`-`b` and `c`-`d` cross or touch, if they do. Ends that miss each other by
+/// less than `tolerance` metres still count as touching.
+pub fn segment_intersection(a: Point, b: Point, c: Point, d: Point, tolerance: f32) -> Option<Point> {
+    let (r, s) = ((b.x - a.x, b.y - a.y), (d.x - c.x, d.y - c.y));
+    let denominator = r.0 * s.1 - r.1 * s.0;
+    let (len_r, len_s) = (a.distance(b).max(1e-6), c.distance(d).max(1e-6));
+    if denominator.abs() < 1e-6 * len_r * len_s {
+        return None; // parallel
+    }
+    let qp = (c.x - a.x, c.y - a.y);
+    let t = (qp.0 * s.1 - qp.1 * s.0) / denominator;
+    let u = (qp.0 * r.1 - qp.1 * r.0) / denominator;
+    let (slack_t, slack_u) = (tolerance / len_r, tolerance / len_s);
+    ((-slack_t..=1.0 + slack_t).contains(&t) && (-slack_u..=1.0 + slack_u).contains(&u)).then(|| a.lerp(b, t.clamp(0.0, 1.0)))
+}
+
+/// How far along the polyline (in metres) the point nearest to `p` lies.
+pub fn distance_along_path(path: &[Point], p: Point) -> f32 {
+    let (mut best, mut best_distance, mut walked) = (0.0, f32::INFINITY, 0.0);
+    for pair in path.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let length = a.distance(b);
+        let t = if length == 0.0 { 0.0 } else { (((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (length * length)).clamp(0.0, 1.0) };
+        let nearest = a.lerp(b, t);
+        if p.distance(nearest) < best_distance {
+            best_distance = p.distance(nearest);
+            best = walked + t * length;
+        }
+        walked += length;
+    }
+    best
+}
+
+/// The part of the polyline from `from` to `to` metres along it.
+pub fn sub_path(path: &[Point], from: f32, to: f32) -> Vec<Point> {
+    let mut out = Vec::new();
+    let mut walked = 0.0;
+    for pair in path.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let length = a.distance(b);
+        let (start, end) = (walked, walked + length);
+        walked = end;
+        if end <= from || start >= to || length == 0.0 {
+            continue;
+        }
+        if out.is_empty() {
+            out.push(a.lerp(b, ((from - start) / length).max(0.0)));
+        }
+        out.push(a.lerp(b, ((to - start) / length).min(1.0)));
+    }
+    out
+}
+
+/// Pieces of a line of the given length: `dash` metres drawn, `gap` metres left out, and so on.
+/// `gap` 0 gives the whole line. Everything inside a `skip` range is cut out.
+pub fn dashes(length: f32, dash: f32, gap: f32, skips: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut pieces = Vec::new();
+    let mut start = 0.0;
+    while start < length {
+        pieces.push((start, (start + dash).min(length)));
+        start += dash + gap;
+        if gap == 0.0 {
+            break;
+        }
+    }
+    if gap == 0.0 {
+        pieces = vec![(0.0, length)];
+    }
+    for &(from, to) in skips {
+        pieces = pieces
+            .into_iter()
+            .flat_map(|(a, b)| {
+                if b <= from || a >= to {
+                    vec![(a, b)]
+                } else {
+                    vec![(a, from.min(b)), (to.max(a), b)]
+                }
+            })
+            .filter(|(a, b)| b - a > MIN_PIECE_M)
+            .collect();
+    }
+    pieces
+}
+
+/// Shorter pieces are not worth drawing.
+const MIN_PIECE_M: f32 = 0.3;
+
 /// Shortest distance from `p` to a polyline.
 pub fn distance_to_path(path: &[Point], p: Point) -> f32 {
     path.windows(2)
@@ -247,6 +362,49 @@ mod tests {
     fn path_length_sums_segments() {
         let path = [Point::new(0.0, 0.0), Point::new(3.0, 4.0), Point::new(3.0, 10.0)];
         assert!((path_length(&path) - 11.0).abs() < EPS);
+    }
+
+    #[test]
+    fn an_offset_path_runs_beside_the_original() {
+        let path = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(20.0, 0.0)];
+        let right = offset_path(&path, 3.0);
+        assert!(right.iter().all(|p| (p.y - 3.0).abs() < EPS), "{right:?}");
+        let left = offset_path(&path, -3.0);
+        assert!(left.iter().all(|p| (p.y + 3.0).abs() < EPS));
+        let bent = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0)];
+        let beside = offset_path(&bent, 2.0);
+        assert!(beside.iter().zip(bent).all(|(o, p)| (o.distance(p) - 2.0).abs() < 0.9));
+    }
+
+    #[test]
+    fn segments_cross_touch_or_miss() {
+        let p = Point::new;
+        assert_eq!(segment_intersection(p(0.0, 0.0), p(10.0, 10.0), p(0.0, 10.0), p(10.0, 0.0), 0.0), Some(p(5.0, 5.0)));
+        assert!(segment_intersection(p(0.0, 0.0), p(10.0, 0.0), p(0.0, 5.0), p(10.0, 5.0), 0.0).is_none(), "parallel");
+        assert!(segment_intersection(p(0.0, 0.0), p(4.0, 0.0), p(5.0, -3.0), p(5.0, 3.0), 0.0).is_none(), "too short");
+        assert!(segment_intersection(p(0.0, 0.0), p(4.0, 0.0), p(5.0, -3.0), p(5.0, 3.0), 1.5).is_some(), "close enough");
+        assert!(segment_intersection(p(0.0, 0.0), p(10.0, 0.0), p(10.0, 0.0), p(10.0, 5.0), 0.1).is_some(), "end to end");
+    }
+
+    #[test]
+    fn distance_along_a_path_and_sub_paths() {
+        let path = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0)];
+        assert!((distance_along_path(&path, Point::new(4.0, 3.0)) - 4.0).abs() < EPS);
+        assert!((distance_along_path(&path, Point::new(12.0, 6.0)) - 16.0).abs() < EPS);
+        let part = sub_path(&path, 5.0, 15.0);
+        assert_eq!(part, vec![Point::new(5.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 5.0)]);
+        assert!((path_length(&part) - 10.0).abs() < EPS);
+        assert!(sub_path(&path, 30.0, 40.0).is_empty());
+    }
+
+    #[test]
+    fn dashes_leave_gaps_and_skip_junctions() {
+        let d = dashes(20.0, 3.0, 6.0, &[]);
+        assert_eq!(d, vec![(0.0, 3.0), (9.0, 12.0), (18.0, 20.0)]);
+        assert_eq!(dashes(20.0, 3.0, 0.0, &[]), vec![(0.0, 20.0)]);
+        let cut = dashes(20.0, 3.0, 0.0, &[(8.0, 12.0)]);
+        assert_eq!(cut, vec![(0.0, 8.0), (12.0, 20.0)]);
+        assert!(dashes(20.0, 3.0, 6.0, &[(0.0, 20.0)]).is_empty());
     }
 
     #[test]

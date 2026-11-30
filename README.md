@@ -44,6 +44,7 @@ All text in the game is English.
 | **Road** | polyline | name, lanes (per direction or total), width in m, class (alley, street, avenue, highway), speed limit, one-way, surface (dirt, asphalt, cobble), sidewalks and bike lanes, parking, condition, (traffic load, noise) |
 | **River** | polyline, source to mouth | name, flow in m3/s, direction (from the path), depth in m, width in m, navigable (and boat size), bank type, flood level, water quality, (bridges and fords on it) |
 | **Building** | rectangle: centre, length, depth, angle | height in m (floors), use: housing, health, office, education, commerce, industry, culture, civic ..., capacity (people or jobs), age and condition, (energy, water and waste needs) |
+| **Junction** | point | the roads that meet or cross there, how far it reaches (the nodes of the road network; lane markings stop at them) |
 | **Rail** | polyline | tracks (how many run side by side), electrified, speed limit, gauge or kind (tram, regional, freight), condition, (capacity per hour) |
 | **Station** | point on a rail | name, platforms, kind (halt, regional, terminus, freight), capacity (passengers per hour), (rails it serves) |
 | **Green area** | polygon | kind: meadow, light forest, dense forest, swamp, (park, farmland, orchard, scrub, heath, beach, rocky ground ...), buildable or protected, fertility or wood yield, wetness, (wildlife, fire risk) |
@@ -64,7 +65,8 @@ river with a high flow floods when it rains).
 ### The starting world
 
 Everything on the map is something: where nothing else is, there is plain, so there are no holes.
-The generator (`generate`) builds, from a seed:
+The world is generated from a seed (`light 7` plays seed 7; the same seed gives the same world).
+The generator (`generate`) builds, from the seed:
 
 - **Sea and river**: the sea lies along the south edge. A river runs from the north edge, winds
   through the big city and ends in the sea (with a swamp in its delta). A lake lies in the east.
@@ -114,7 +116,7 @@ The point of the game is to act on what is on the map, so selection is the base 
 
 | Input | Does |
 |---|---|
-| Left click | select the thing under the cursor (station, building, road, rail, river, the named area of the current zoom level, green area); empty ground clears |
+| Left click | select the thing under the cursor (station, building, road, rail, river, lake, the named area of the current zoom level, green area) |
 | Shift + click | add or remove a thing |
 | Shift + drag | select everything completely inside the box |
 | Drag with the left or middle button | pan |
@@ -124,8 +126,8 @@ The point of the game is to act on what is on the map, so selection is the base 
 
 Which named areas are shown and picked depends on the zoom: cities far out, districts closer,
 wards close up. Zoomed out, only the big things can be picked (areas, big roads, rails, water,
-stations); buildings and small streets are picked at the ward level. The open plain is the
-background: a click on it clears the selection. The frame rate is shown top right. Run `cargo run` to play, `cargo run -- --screenshot map.png` for a picture without a window.
+stations); buildings and small streets are picked at the ward level. The open plain can be picked like any land cover; a click beyond the edge of the map (or `Esc`)
+clears the selection. Lane lines, the motorway divider and the single tracks of a rail show once you are close enough. The frame rate is shown top right. Run `cargo run` to play, `cargo run -- --screenshot map.png` for a picture without a window.
 
 Not in the first version: themes, tilt/rotation, sound, saving. The first version is only: the
 world, drawing it, selecting things, the info panel.

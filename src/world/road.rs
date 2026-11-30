@@ -10,13 +10,17 @@ pub enum RoadClass {
     Highway,
 }
 
+/// Width of one driving lane in metres.
+pub const LANE_WIDTH_M: f32 = 3.5;
+
 impl RoadClass {
     /// Lanes in total, both directions together.
     pub fn lanes(self) -> u8 {
         match self {
             Self::Alley => 1,
             Self::Street => 2,
-            Self::Avenue | Self::Highway => 4,
+            Self::Avenue => 4,
+            Self::Highway => 8,
         }
     }
 
@@ -26,7 +30,15 @@ impl RoadClass {
             Self::Alley => 4.0,
             Self::Street => 8.0,
             Self::Avenue => 24.0,
-            Self::Highway => 20.0,
+            Self::Highway => 36.0,
+        }
+    }
+
+    /// Width of the divider between the two directions (a barrier on a motorway).
+    pub fn median_m(self) -> f32 {
+        match self {
+            Self::Highway => 4.0,
+            _ => 0.0,
         }
     }
 
@@ -63,4 +75,24 @@ pub struct Road {
     /// 0 (ruined) to 1 (new).
     pub condition: f32,
     pub path: Vec<Point>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_motorway_has_four_lanes_per_direction_and_a_divider() {
+        let class = RoadClass::Highway;
+        assert_eq!(class.lanes(), 8);
+        assert!(class.median_m() > 0.0);
+        assert!(class.width_m() >= f32::from(class.lanes()) * LANE_WIDTH_M + class.median_m());
+    }
+
+    #[test]
+    fn every_road_is_wide_enough_for_its_lanes() {
+        for class in [RoadClass::Alley, RoadClass::Street, RoadClass::Avenue, RoadClass::Highway] {
+            assert!(class.width_m() >= f32::from(class.lanes()) * LANE_WIDTH_M * 0.9 + class.median_m(), "{class:?}");
+        }
+    }
 }

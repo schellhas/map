@@ -1,269 +1,192 @@
-//! One city: rings and spokes bent by noise, split into districts of different kinds, each split
-//! into wards, each ward cut into blocks by small streets and filled with buildings.
-//!
-//! The wards and districts are exactly the parts of the layout, so they tile their parent without
-//! gaps. Rings and spokes are the main streets, the small streets run inside the wards.
+//! The city: streets from the tensor field, cut into a graph, the districts and wards, and the
+//! buildings on every block.
 
-use super::blocks::{self, Block, Obstacles, Site, SIDEWALK_M};
-use super::layout::Layout;
-use super::names::MINOR_STREET_SUFFIXES;
-use super::zoning::{self, Character};
+use super::districts::{self, Plan};
+use super::field::{Field, Level};
+use super::graph::{self, Graph, Line};
+use super::landscape::Coast;
+use super::lots::{self, Block, Obstacles};
+use super::region::Region;
+use super::shapes::contains;
+use super::site::Site;
+use super::streamlines::{trace, Params, Rules};
+use super::zoning::character;
 use super::Generator;
 use crate::geom::{Point, Polygon};
-use crate::world::{City, District, DistrictKind, Green, GreenKind, Id, RoadClass, Ward, World};
-use std::ops::Range;
+use crate::world::{City, District, DistrictKind, Green, GreenKind, Id, Junction, RoadClass, Ward, World};
 
-/// A block of at least this size per side is cut again by a small street.
-const BLOCK_SIZE_M: f32 = 85.0;
-const MAX_CUTS: usize = 2;
-/// A park covers its block minus a little, so the streets around it stay visible.
-const PARK_SHRINK: f32 = 0.94;
-/// Blocks smaller than this are never parks.
-const MIN_PARK_AREA_M2: f32 = 2500.0;
-/// The open square in the middle of the city.
-const PLAZA_RADIUS_M: f32 = 38.0;
+/// Distance between neighbouring streets of every kind, from the middle of the city (first) to
+/// its rim (second), in metres.
+const AVENUE_ALONG_M: (f32, f32) = (240.0, 380.0);
+const AVENUE_ACROSS_M: (f32, f32) = (300.0, 460.0);
+const STREET_M: (f32, f32) = (58.0, 115.0);
 
-/// The rings from `rings.start` to `rings.end`, divided into sectors (one district each) around
-/// the city, and into wards of `ward_spokes` spokes.
-pub struct Zone {
-    pub rings: Range<usize>,
-    pub ward_spokes: usize,
-    pub sectors: &'static [DistrictKind],
+const STEP_M: f32 = 12.0;
+const AVENUE_PARAMS: Params = Params { step_m: STEP_M, max_length_m: 3500.0, min_length_m: 250.0, random_failures: 150, merge_share: 0.5 };
+const STREET_PARAMS: Params = Params { step_m: STEP_M, max_length_m: 1200.0, min_length_m: 70.0, random_failures: 250, merge_share: 0.55 };
+
+/// The weights of the basis fields.
+const GRID_WEIGHT: f32 = 0.9;
+const RADIAL_WEIGHT: f32 = 0.8;
+const RADIAL_REACH_M: f32 = 750.0;
+const RIVER_WEIGHT: f32 = 1.4;
+const RIVER_REACH_M: f32 = 170.0;
+
+/// A junction reaches a little beyond the edge of its widest road.
+const JUNCTION_MARGIN_M: f32 = 2.0;
+/// Streets and the outline of the city are searched for out to this many city radii.
+const MAX_RAY_FACTOR: f32 = 2.0;
+
+pub fn add(g: &mut Generator, world: &mut World, site: &Site, coast: Coast) {
+    let noise = g.noise;
+    let region = Region::new(site, coast, noise, world);
+    let lines = streets(g, &region, site);
+    let graph = graph::build(lines);
+
+    let rail: Vec<Point> = world.rails.first().map(|r| r.path.clone()).unwrap_or_default();
+    let outline = districts::city_outline(site.center, &|p| region.in_city(p), site.radius_m * MAX_RAY_FACTOR);
+    let plan = districts::plan(&mut g.rng, site, outline, &rail);
+    let places = add_areas(g, world, plan);
+
+    add_roads(g, world, &graph);
+    add_blocks(g, world, &graph, &places);
 }
 
-pub struct Plan {
-    pub center: Point,
-    pub radii: &'static [f32],
-    pub spokes: usize,
-    pub zones: &'static [Zone],
-    /// What the outermost ring is: a motorway around a big city, an avenue around a town.
-    pub outer_ring: RoadClass,
-}
-
-impl Plan {
-    /// Spokes per sector in the zone with the most sectors; the spokes between are plain streets.
-    fn avenue_spacing(&self) -> usize {
-        let sectors = self.zones.iter().map(|z| z.sectors.len()).max().unwrap_or(1);
-        self.spokes / sectors
+/// All streets of the city, big ones first.
+fn streets(g: &mut Generator, region: &Region, site: &Site) -> Vec<Line> {
+    let mut field = Field::new(g.noise).with_grid(site.grid_angle, GRID_WEIGHT).with_radial(site.center, RADIAL_WEIGHT, RADIAL_REACH_M);
+    if let Some(river) = region.river_path() {
+        field = field.with_along(river.to_vec(), RIVER_WEIGHT, RIVER_REACH_M);
     }
+    let reach = site.radius_m * MAX_RAY_FACTOR;
+    let bounds = (Point::new(site.center.x - reach, site.center.y - reach), Point::new(site.center.x + reach, site.center.y + reach));
+    let spread = |range: (f32, f32)| {
+        let (center, radius) = (site.center, site.radius_m);
+        move |p: Point| {
+            let t = (p.distance(center) / radius).clamp(0.0, 1.0);
+            range.0 + (range.1 - range.0) * t.powf(1.3)
+        }
+    };
+    let inside = |p: Point| region.in_city(p);
+    let big = |p: Point| region.passable_for_big_roads(p);
+    let small = |p: Point| region.passable_for_streets(p);
 
-    fn ring_class(&self, ring: usize) -> RoadClass {
-        if ring + 1 == self.radii.len() {
-            self.outer_ring
-        } else if self.zones.iter().any(|z| z.rings.start == ring) {
-            RoadClass::Avenue
-        } else {
-            RoadClass::Street
+    // (level, spacing, params, class, may cross the river)
+    let stages: [(Level, (f32, f32), &Params, RoadClass); 4] = [
+        (Level::Major, AVENUE_ALONG_M, &AVENUE_PARAMS, RoadClass::Avenue),
+        (Level::Minor, AVENUE_ACROSS_M, &AVENUE_PARAMS, RoadClass::Avenue),
+        (Level::Major, STREET_M, &STREET_PARAMS, RoadClass::Street),
+        (Level::Minor, STREET_M, &STREET_PARAMS, RoadClass::Street),
+    ];
+    let mut lines: Vec<Line> = Vec::new();
+    // Streets keep their distance from the ones that run the same way, and cross the others.
+    let (mut along, mut across): (Vec<Vec<Point>>, Vec<Vec<Point>>) = (Vec::new(), Vec::new());
+    for (level, range, params, class) in stages {
+        let so_far = if level == Level::Major { &mut along } else { &mut across };
+        let spacing = spread(range);
+        let passable: &dyn Fn(Point) -> bool = if class == RoadClass::Avenue { &big } else { &small };
+        let rules = Rules { inside: &inside, passable, spacing: &spacing };
+        let found = trace(&field, level, &rules, params, bounds, so_far, &mut g.rng);
+        for points in found {
+            let name = if class == RoadClass::Avenue { g.names.avenue() } else { g.names.street() };
+            so_far.push(points.clone());
+            lines.push(Line { points, class, name });
         }
     }
-
-    fn spoke_class(&self, spoke: usize) -> RoadClass {
-        if spoke.is_multiple_of(self.avenue_spacing()) { RoadClass::Avenue } else { RoadClass::Street }
-    }
+    lines
 }
 
-fn clearance(class: RoadClass) -> f32 {
-    class.width_m() / 2.0 + SIDEWALK_M
+/// Where a block belongs: its district and ward, found by position.
+struct Places {
+    districts: Vec<PlaceDistrict>,
 }
 
-pub fn add(g: &mut Generator, world: &mut World, plan: &Plan, layout: &Layout) {
-    let (rings, spokes) = (layout.rings() as f32, layout.spokes() as f32);
-    let mut obstacles = Obstacles::of(world);
+struct PlaceDistrict {
+    kind: DistrictKind,
+    outline: Vec<Point>,
+    wards: Vec<(Id, Vec<Point>)>,
+}
 
-    let city = City { id: g.ids.issue(), name: g.names.city(), outline: Polygon::new(layout.outline(0.0, rings, 0.0, spokes)) };
-    add_main_streets(g, world, plan, layout);
-    add_plaza(g, world, layout, &mut obstacles);
-
-    for zone in plan.zones {
-        let per_sector = plan.spokes / zone.sectors.len();
-        for (index, &kind) in zone.sectors.iter().enumerate() {
-            let (v0, v1) = ((index * per_sector) as f32, ((index + 1) * per_sector) as f32);
-            let (u0, u1) = (zone.rings.start as f32, zone.rings.end as f32);
-            let district = District {
-                id: g.ids.issue(),
-                name: g.names.district(kind),
-                kind,
-                city: city.id,
-                outline: Polygon::new(layout.outline(u0, u1, v0, v1)),
-            };
-            let district_id = district.id;
-            world.districts.push(district);
-            for ring in zone.rings.clone() {
-                for first in (index * per_sector..(index + 1) * per_sector).step_by(zone.ward_spokes) {
-                    let area = Area { u: (ring as f32, ring as f32 + 1.0), v: (first as f32, (first + zone.ward_spokes) as f32) };
-                    add_ward(g, world, plan, layout, &obstacles, district_id, kind, &area);
-                }
+impl Places {
+    /// The kind of district and the ward at a point: where it lies, or else the nearest ward.
+    fn locate(&self, p: Point) -> Option<(DistrictKind, Id)> {
+        if let Some(d) = self.districts.iter().find(|d| contains(&d.outline, p)) {
+            if let Some((id, _)) = d.wards.iter().find(|(_, w)| contains(w, p)) {
+                return Some((d.kind, *id));
             }
         }
-    }
-    world.cities.push(city);
-}
-
-/// A rectangle of the layout.
-struct Area {
-    u: (f32, f32),
-    v: (f32, f32),
-}
-
-/// Every ring and every spoke is one named street; together they are the main streets.
-fn add_main_streets(g: &mut Generator, world: &mut World, plan: &Plan, layout: &Layout) {
-    let (rings, spokes) = (layout.rings(), layout.spokes());
-    for ring in 1..=rings {
-        let class = plan.ring_class(ring);
-        let name = name_for(g, class);
-        let path = layout.arc(ring as f32, 0.0, spokes as f32);
-        world.roads.push(g.road(name, class, path));
-    }
-    for spoke in 0..spokes {
-        let class = plan.spoke_class(spoke);
-        let name = name_for(g, class);
-        let path = layout.spoke(spoke as f32, 0.0, rings as f32);
-        world.roads.push(g.road(name, class, path));
+        let distance = |outline: &[Point]| Polygon::new(outline.to_vec()).centroid().distance(p);
+        self.districts
+            .iter()
+            .flat_map(|d| d.wards.iter().map(move |(id, w)| (d.kind, *id, w)))
+            .min_by(|a, b| distance(a.2).total_cmp(&distance(b.2)))
+            .map(|(kind, id, _)| (kind, id))
     }
 }
 
-fn name_for(g: &mut Generator, class: RoadClass) -> String {
-    match class {
-        RoadClass::Highway => g.names.highway(),
-        RoadClass::Avenue => g.names.avenue(),
-        _ => g.names.street(),
+fn add_areas(g: &mut Generator, world: &mut World, plan: Plan) -> Places {
+    let city = g.ids.issue();
+    let name = g.names.city();
+    world.cities.push(City { id: city, name, outline: Polygon::new(plan.outline) });
+    let mut districts = Vec::new();
+    let mut ward_lists: Vec<Vec<Vec<Point>>> = Vec::new();
+    for d in plan.districts {
+        let id = g.ids.issue();
+        let name = g.names.district(d.kind);
+        world.districts.push(District { id, name, kind: d.kind, city, outline: Polygon::new(d.outline.clone()) });
+        districts.push((id, d.kind, d.outline));
+        ward_lists.push(d.wards);
     }
-}
-
-/// A small public square in the very middle: a park where nothing is built.
-fn add_plaza(g: &mut Generator, world: &mut World, layout: &Layout, obstacles: &mut Obstacles) {
-    let center = layout.center();
-    let outline = Polygon::new(
-        (0..24)
-            .map(|i| {
-                let angle = std::f32::consts::TAU * i as f32 / 24.0;
-                Point::new(center.x + PLAZA_RADIUS_M * angle.cos(), center.y + PLAZA_RADIUS_M * angle.sin())
-            })
-            .collect(),
-    );
-    obstacles.add_plaza(outline.clone());
-    world.greens.push(park(g, outline));
-}
-
-fn park(g: &mut Generator, outline: Polygon) -> Green {
-    let kind = GreenKind::Park;
-    Green {
-        id: g.ids.issue(),
-        kind,
-        outline,
-        buildable: kind.buildable(),
-        fertility: kind.base_fertility(),
-        wetness: kind.base_wetness(),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn add_ward(g: &mut Generator, world: &mut World, plan: &Plan, layout: &Layout, obstacles: &Obstacles, district: Id, kind: DistrictKind, area: &Area) {
-    let ward = Ward {
-        id: g.ids.issue(),
-        name: g.names.ward(),
-        district,
-        outline: Polygon::new(layout.outline(area.u.0, area.u.1, area.v.0, area.v.1)),
-    };
-    let ward_id = ward.id;
-    let ward_name = ward.name.clone();
-    world.wards.push(ward);
-
-    // Cut the ward into blocks. Along the rings the ward is as deep as one ring. Around the city it
-    // is cut at every spoke that runs through it (those are main streets already) and, where a
-    // stretch is long, by small streets of its own.
-    let (u_mid, v_mid) = ((area.u.0 + area.u.1) / 2.0, (area.v.0 + area.v.1) / 2.0);
-    let cuts = |length: f32| ((length / BLOCK_SIZE_M).round() as usize).clamp(1, MAX_CUTS);
-    let down = cuts(layout.spoke_length(v_mid, area.u.0, area.u.1));
-    let u_lines: Vec<(f32, bool)> = (0..=down).map(|i| (lerp(area.u, i, down), i == 0 || i == down)).collect();
-    let mut v_lines: Vec<(f32, bool)> = Vec::new();
-    for spoke in area.v.0 as usize..area.v.1 as usize {
-        let across = cuts(layout.arc_length(u_mid, spoke as f32, spoke as f32 + 1.0));
-        v_lines.extend((0..across).map(|i| (spoke as f32 + i as f32 / across as f32, i == 0)));
-    }
-    v_lines.push((area.v.1, true));
-
-    let mut street_names = MINOR_STREET_SUFFIXES.iter();
-    let mut minor_street = |g: &mut Generator, world: &mut World, path: Vec<Point>| {
-        let suffix = street_names.next().expect("a ward has fewer small streets than street endings");
-        world.roads.push(g.road(format!("{ward_name} {suffix}"), RoadClass::Street, path));
-    };
-    for &(u, is_main) in &u_lines {
-        if !is_main {
-            minor_street(g, world, layout.arc(u, area.v.0, area.v.1));
+    let mut places = Places { districts: Vec::new() };
+    for ((district, kind, outline), wards) in districts.into_iter().zip(ward_lists) {
+        let mut placed = Vec::new();
+        for outline in wards {
+            let id = g.ids.issue();
+            let name = g.names.ward();
+            world.wards.push(Ward { id, name, district, outline: Polygon::new(outline.clone()) });
+            placed.push((id, outline));
         }
+        places.districts.push(PlaceDistrict { kind, outline, wards: placed });
     }
-    for &(v, is_main) in &v_lines {
-        if !is_main {
-            minor_street(g, world, layout.spoke(v, area.u.0, area.u.1));
+    places
+}
+
+/// Every edge of the graph is a road, and every node where three or more meet is a junction.
+fn add_roads(g: &mut Generator, world: &mut World, graph: &Graph) {
+    let mut at_node: Vec<Vec<Id>> = vec![Vec::new(); graph.nodes.len()];
+    for edge in &graph.edges {
+        let road = g.road(edge.name.clone(), edge.class, edge.points.clone());
+        at_node[edge.a].push(road.id);
+        if edge.b != edge.a {
+            at_node[edge.b].push(road.id);
         }
+        world.roads.push(road);
     }
-
-    // Build on every block. Edges that are main streets keep buildings further away.
-    let character = zoning::character(kind);
-    let edge = |is_main: bool, class: RoadClass| clearance(if is_main { class } else { RoadClass::Street });
-    let spoke_at = |v: f32| plan.spoke_class(v.round() as usize % plan.spokes);
-    for rows in u_lines.windows(2) {
-        for cols in v_lines.windows(2) {
-            let (u, v) = ((rows[0].0, rows[1].0), (cols[0].0, cols[1].0));
-            let margins = [
-                edge(rows[0].1, plan.ring_class(rows[0].0.round() as usize)),
-                edge(cols[1].1, spoke_at(cols[1].0)),
-                edge(rows[1].1, plan.ring_class(rows[1].0.round() as usize)),
-                edge(cols[0].1, spoke_at(cols[0].0)),
-            ];
-            let block = Block::new(layout, u, v, margins);
-            build_block(g, world, layout, obstacles, character, ward_id, &block, u, v);
+    for (node, roads) in at_node.into_iter().enumerate() {
+        if roads.len() < 3 {
+            continue;
         }
+        let widest = roads.iter().filter_map(|&id| world.road(id)).map(|r| r.width_m).fold(0.0, f32::max);
+        world.junctions.push(Junction { id: g.ids.issue(), position: graph.nodes[node], roads, radius_m: widest / 2.0 + JUNCTION_MARGIN_M });
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_block(g: &mut Generator, world: &mut World, layout: &Layout, obstacles: &Obstacles, character: &Character, ward: Id, block: &Block, u: (f32, f32), v: (f32, f32)) {
-    if block.outline.area() >= MIN_PARK_AREA_M2 && g.rng.chance(character.park_chance) {
-        let center = block.outline.centroid();
-        let shrunk = block.outline.points.iter().map(|p| center.lerp(*p, PARK_SHRINK)).collect();
-        world.greens.push(park(g, Polygon::new(shrunk)));
-        return;
-    }
-    blocks::fill(g, world, &Site { layout, block, u, v, ward, character, obstacles });
-}
-
-/// The `i`-th of `n` equal steps from `range.0` to `range.1`.
-fn lerp(range: (f32, f32), i: usize, n: usize) -> f32 {
-    range.0 + (range.1 - range.0) * i as f32 / n as f32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ZONES: &[Zone] = &[
-        Zone { rings: 0..1, ward_spokes: 4, sectors: &[DistrictKind::Centre] },
-        Zone { rings: 1..3, ward_spokes: 2, sectors: &[DistrictKind::Housing, DistrictKind::Industry] },
-    ];
-    const PLAN: Plan = Plan { center: Point::new(0.0, 0.0), radii: &[0.0, 100.0, 200.0, 300.0], spokes: 8, zones: ZONES, outer_ring: RoadClass::Highway };
-
-    #[test]
-    fn main_streets_get_their_class_from_where_they_are() {
-        assert_eq!(PLAN.ring_class(3), RoadClass::Highway);
-        assert_eq!(PLAN.ring_class(1), RoadClass::Avenue, "the border of a zone");
-        assert_eq!(PLAN.ring_class(2), RoadClass::Street);
-        assert_eq!(PLAN.spoke_class(0), RoadClass::Avenue);
-        assert_eq!(PLAN.spoke_class(4), RoadClass::Avenue, "the border between two sectors");
-        assert_eq!(PLAN.spoke_class(3), RoadClass::Street);
-    }
-
-    #[test]
-    fn wider_streets_keep_buildings_further_away() {
-        assert!(clearance(RoadClass::Highway) > clearance(RoadClass::Street));
-        assert!(clearance(RoadClass::Street) > SIDEWALK_M);
-    }
-
-    #[test]
-    fn lerp_divides_a_range_evenly() {
-        assert_eq!(lerp((2.0, 4.0), 0, 4), 2.0);
-        assert_eq!(lerp((2.0, 4.0), 2, 4), 3.0);
-        assert_eq!(lerp((2.0, 4.0), 4, 4), 4.0);
+/// Parks and buildings on every block.
+fn add_blocks(g: &mut Generator, world: &mut World, graph: &Graph, places: &Places) {
+    let obstacles = Obstacles::new(world);
+    for face in graph.faces(|class| class.width_m() / 2.0) {
+        let Some(usable) = lots::usable_area(&face.ring, &face.half_widths) else { continue };
+        let center = Polygon::new(usable.clone()).centroid();
+        let Some((kind, _)) = places.locate(center) else { continue };
+        let c = character(kind);
+        if g.rng.chance(c.park_chance) && !obstacles.blocks(center) {
+            let id = g.ids.issue();
+            let kind = GreenKind::Park;
+            world.greens.push(Green { id, kind, outline: Polygon::new(usable), buildable: kind.buildable(), fertility: kind.base_fertility(), wetness: kind.base_wetness() });
+            continue;
+        }
+        let ids = &mut g.ids;
+        let built = lots::buildings(&Block { character: c, ward_of: &|p| places.locate(p).map_or(Id(0), |(_, ward)| ward) }, usable, &obstacles, &mut g.rng, || ids.issue());
+        world.buildings.extend(built);
     }
 }

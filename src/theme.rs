@@ -16,7 +16,12 @@ pub enum Role {
     /// The darker edge under every road.
     RoadEdge,
     Road(RoadClass),
+    /// Lane lines on wide roads, and the divider between the two directions.
+    RoadMarking,
+    RoadDivider,
+    /// The gravel bed of a rail and the steel tracks on it.
     Rail,
+    RailTrack,
     Building(Usage),
     /// The 1 px outline of selected things and the selection box.
     Selection,
@@ -66,7 +71,10 @@ pub fn color(role: Role) -> Color {
         Role::Road(RoadClass::Street) => rgb(160, 160, 158),
         Role::Road(RoadClass::Avenue) => rgb(180, 180, 177),
         Role::Road(RoadClass::Highway) => rgb(116, 118, 122),
-        Role::Rail => rgb(88, 82, 76),
+        Role::RoadMarking => rgb(226, 226, 220),
+        Role::RoadDivider => rgb(196, 196, 190),
+        Role::Rail => rgb(150, 142, 128),
+        Role::RailTrack => rgb(58, 54, 52),
         Role::Building(Usage::Housing) => rgb(178, 128, 104),
         Role::Building(Usage::Health) => rgb(216, 216, 214),
         Role::Building(Usage::Office) => rgb(112, 124, 140),

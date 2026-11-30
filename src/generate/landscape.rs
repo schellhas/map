@@ -3,6 +3,7 @@
 
 use super::names::{LAKE_NAME, RIVER_NAME, SEA_NAME};
 use super::noise::Noise;
+use super::site::Site;
 use super::{Generator, MAP_HEIGHT_M, MAP_WIDTH_M};
 use crate::geom::{Bounds, Point, Polygon};
 use crate::world::{BankKind, Green, GreenKind, Lake, River, World};
@@ -13,16 +14,14 @@ const COAST_Y_M: f32 = 2770.0;
 const COAST_BEND_M: f32 = 70.0;
 const COAST_STEP_M: f32 = 50.0;
 
-const RIVER_X_M: f32 = 1900.0;
 const RIVER_MEANDER_M: f32 = 170.0;
 const RIVER_STEP_M: f32 = 40.0;
 /// The river ends this far inside the sea.
 const RIVER_INTO_SEA_M: f32 = 25.0;
 
-const LAKE_CENTER: Point = Point::new(3560.0, 1950.0);
-const LAKE_RADIUS_M: f32 = 230.0;
-
 const BLOB_VERTICES: usize = 40;
+/// How far the edge of a patch may go in or out, as a share of its radius.
+const BLOB_WOBBLE: f32 = 0.32;
 /// How many patches of land cover are scattered over the map.
 const PATCHES: usize = 34;
 const PLACEMENT_TRIES: usize = 600;
@@ -69,8 +68,8 @@ pub fn add_sea(g: &mut Generator, world: &mut World, coast: &Coast) {
     });
 }
 
-pub fn add_lake(g: &mut Generator, world: &mut World) {
-    let outline = blob(g, LAKE_CENTER, LAKE_RADIUS_M);
+pub fn add_lake(g: &mut Generator, world: &mut World, site: &Site) {
+    let outline = blob(g, site.lake_center, site.lake_radius_m);
     world.lakes.push(Lake {
         id: g.ids.issue(),
         name: LAKE_NAME.to_string(),
@@ -82,13 +81,13 @@ pub fn add_lake(g: &mut Generator, world: &mut World) {
 }
 
 /// A river from the north edge, winding south into the sea.
-pub fn add_river(g: &mut Generator, world: &mut World, coast: &Coast) {
+pub fn add_river(g: &mut Generator, world: &mut World, coast: &Coast, site: &Site) {
     let phase = g.rng.range(0.0, TAU);
     let noise = g.noise;
     let mut path = Vec::new();
     let mut y = 0.0;
     loop {
-        let x = RIVER_X_M + RIVER_MEANDER_M * (y / 560.0 + phase).sin() + 60.0 * noise.value(y / 300.0, 11.0);
+        let x = site.river_x + RIVER_MEANDER_M * (y / 560.0 + phase).sin() + 60.0 * noise.value(y / 300.0, 11.0);
         path.push(Point::new(x, y));
         if y >= coast.y_at(x) + RIVER_INTO_SEA_M {
             break;
@@ -110,7 +109,7 @@ pub fn add_river(g: &mut Generator, world: &mut World, coast: &Coast) {
 
 /// Plain everywhere, with forests, farmland, scrub, swamp and rock scattered over it, but not on
 /// cities, the sea or the lake. The delta of the river is swamp.
-pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, avoid: &[Disc]) {
+pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, site: &Site, avoid: &[Disc]) {
     let mut patches: Vec<(GreenKind, Polygon)> = Vec::new();
     let mouth = world.rivers.first().and_then(|r| r.path.last().copied());
     if let Some(mouth) = mouth {
@@ -123,7 +122,7 @@ pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, avoid: &[
             let distance = disc.radius + g.rng.range(250.0, 650.0);
             let center = Point::new(disc.center.x + distance * angle.cos(), disc.center.y + distance * angle.sin());
             let radius = g.rng.range(170.0, 300.0);
-            place(g, coast, avoid, &mut patches, GreenKind::Farmland, center, radius);
+            place(g, coast, site, avoid, &mut patches, GreenKind::Farmland, center, radius);
         }
     }
     let mut tries = 0;
@@ -140,7 +139,7 @@ pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, avoid: &[
         ]);
         let radius = g.rng.range(110.0, 330.0);
         let center = Point::new(g.rng.range(radius, MAP_WIDTH_M - radius), g.rng.range(radius, MAP_HEIGHT_M - radius));
-        place(g, coast, avoid, &mut patches, kind, center, radius);
+        place(g, coast, site, avoid, &mut patches, kind, center, radius);
     }
 
     // The plain first, then the big patches, so smaller ones are drawn on top.
@@ -153,11 +152,13 @@ pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, avoid: &[
 }
 
 /// Adds the patch if it is on dry land and clear of all cities.
-fn place(g: &mut Generator, coast: &Coast, avoid: &[Disc], patches: &mut Vec<(GreenKind, Polygon)>, kind: GreenKind, center: Point, radius: f32) {
-    let in_bounds = center.x - radius >= 0.0 && center.x + radius <= MAP_WIDTH_M && center.y - radius >= 0.0;
-    let on_land = center.y + radius < coast.y_at(center.x) - 10.0;
+fn place(g: &mut Generator, coast: &Coast, site: &Site, avoid: &[Disc], patches: &mut Vec<(GreenKind, Polygon)>, kind: GreenKind, center: Point, radius: f32) {
+    // The ragged edge may reach out further than the radius.
+    let reach = radius * (1.0 + BLOB_WOBBLE);
+    let in_bounds = center.x - reach >= 0.0 && center.x + reach <= MAP_WIDTH_M && center.y - reach >= 0.0;
+    let on_land = center.y + reach < coast.y_at(center.x) - 10.0;
     let clear_of_cities = avoid.iter().all(|d| d.center.distance(center) > d.radius + radius + CITY_CLEARANCE_M);
-    let clear_of_lake = LAKE_CENTER.distance(center) > LAKE_RADIUS_M + radius + 20.0;
+    let clear_of_lake = site.lake_center.distance(center) > site.lake_radius_m + radius + 20.0;
     if in_bounds && on_land && clear_of_cities && clear_of_lake {
         patches.push((kind, blob(g, center, radius)));
     }
@@ -171,7 +172,7 @@ fn blob(g: &mut Generator, center: Point, radius: f32) -> Polygon {
             .map(|i| {
                 let angle = TAU * i as f32 / BLOB_VERTICES as f32;
                 let wobble = noise.fbm(center.x * 0.01 + angle.cos() * 1.6, center.y * 0.01 + angle.sin() * 1.6, 3);
-                let r = radius * (1.0 + 0.32 * wobble);
+                let r = radius * (1.0 + BLOB_WOBBLE * wobble);
                 Point::new(center.x + r * angle.cos(), center.y + r * angle.sin())
             })
             .collect(),

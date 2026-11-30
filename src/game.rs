@@ -277,11 +277,9 @@ mod tests {
         let mut g = close_up();
         let b = g.world.buildings[0].clone();
         click_at(&mut g, b.footprint.center, false);
-        let nowhere = (0..30)
-            .flat_map(|x| (0..22).map(move |y| Point::new(60.0 + x as f32 * 130.0, 60.0 + y as f32 * 130.0)))
-            .find(|&p| select::pick(&g.world, p, 1.0, crate::world::AreaLevel::Ward).is_none())
-            .expect("a map has open land");
-        g.show(Bounds::new(nowhere.x - 100.0, nowhere.y - 80.0, 200.0, 160.0));
+        // Beyond the edge of the map there is nothing to pick.
+        let nowhere = Point::new(-60.0, -60.0);
+        g.show(Bounds::new(-200.0, -200.0, 400.0, 300.0));
         click_at(&mut g, nowhere, true);
         assert_eq!(g.selection.len(), 1);
         click_at(&mut g, nowhere, false);
@@ -320,7 +318,9 @@ mod tests {
         drag(&mut g, Point::new(from.x - 1.0, from.y - 1.0), Point::new(to.x + 1.0, to.y + 1.0), true);
         assert_eq!(g.view.center, centre, "a shift drag must not pan");
         let selected = |id| g.selection.iter().any(|o| *o == Object::Building(id));
-        assert!(g.world.buildings_in(ward.id).all(|b| selected(b.id)));
+        let inside: Vec<_> = g.world.buildings.iter().filter(|b| area.encloses(&Bounds::enclosing(&b.footprint.corners()))).collect();
+        assert!(!inside.is_empty());
+        assert!(inside.iter().all(|b| selected(b.id)));
         assert!(g.selection.iter().any(|o| *o == Object::Ward(ward.id)));
     }
 
@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn search_finds_a_city_selects_it_and_flies_there() {
         let mut g = game();
-        let city = g.world.cities[1].clone();
+        let city = g.world.cities[0].clone();
         g.text("/");
         assert!(g.is_searching());
         g.text(&city.name.to_lowercase());

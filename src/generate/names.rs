@@ -18,9 +18,11 @@ const WARD_SUFFIXES: &[&str] = &["Row", "Fold", "Green", "Court", "Walk", "Cross
 
 const STREET_PREFIXES: &[&str] = &[
     "Anchor", "Bell", "Crow", "Dove", "Ember", "Flint", "Glass", "Hazel", "Iron", "Juniper", "Lantern", "Maple", "Nettle",
-    "Orchard", "Pebble", "Quill", "Raven", "Sage", "Thorn", "Violet",
+    "Orchard", "Pebble", "Quill", "Raven", "Sage", "Thorn", "Violet", "Amber", "Birch", "Copper", "Daisy", "Elder", "Fern",
+    "Goose", "Holly", "Indigo", "Jasper", "Kestrel", "Linden", "Moss", "Nutmeg", "Oriole", "Poppy", "Quartz", "Rowan",
+    "Sorrel", "Tansy", "Umber", "Vesper", "Wren", "Yarrow", "Zinnia", "Barley", "Clover", "Dusk",
 ];
-const STREET_SUFFIXES: &[&str] = &["Street", "Lane", "Road"];
+const STREET_SUFFIXES: &[&str] = &["Street", "Lane", "Road", "Way", "Row"];
 
 const AVENUE_PREFIXES: &[&str] = &[
     "Grand", "Royal", "Crown", "Sovereign", "Victory", "Liberty", "Union", "Regent", "Empire", "Republic", "Concord", "Heritage",
@@ -36,7 +38,10 @@ pub const LAKE_NAME: &str = "Mirror Lake";
 const HIGHWAY_NAMES: [&str; 4] = ["Orbital Motorway", "Northern Trunk Road", "Western Trunk Road", "Coast Road"];
 
 /// A pool of names that never repeats.
-struct Namer(Vec<String>);
+struct Namer {
+    pool: Vec<String>,
+    taken: usize,
+}
 
 impl Namer {
     fn new(rng: &mut Rng, prefixes: &[&str], suffixes: &[&str]) -> Self {
@@ -45,11 +50,14 @@ impl Namer {
             .flat_map(|p| suffixes.iter().map(move |s| format!("{p} {s}")))
             .collect();
         rng.shuffle(&mut pool);
-        Self(pool)
+        Self { pool, taken: 0 }
     }
 
+    /// The next name. When the pool is used up it starts again with a number: "Bell Lane 2".
     fn take(&mut self) -> String {
-        self.0.pop().expect("name pool exhausted: add more words")
+        let (round, at) = (self.taken / self.pool.len(), self.taken % self.pool.len());
+        self.taken += 1;
+        if round == 0 { self.pool[at].clone() } else { format!("{} {}", self.pool[at], round + 1) }
     }
 }
 

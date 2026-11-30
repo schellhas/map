@@ -2,8 +2,10 @@
 
 mod area;
 mod building;
+pub mod format;
 mod green;
 mod id;
+mod junction;
 mod lake;
 mod rail;
 mod river;
@@ -13,10 +15,11 @@ pub use area::{AreaLevel, City, District, DistrictKind, Ward};
 pub use building::{Building, Usage, FLOOR_HEIGHT_M};
 pub use green::{Green, GreenKind};
 pub use id::{Id, IdGen};
+pub use junction::Junction;
 pub use lake::Lake;
-pub use rail::{Rail, RailKind, Station, StationKind};
+pub use rail::{Rail, RailKind, Station, StationKind, TRACK_SPACING_M};
 pub use river::{BankKind, River};
-pub use road::{Road, RoadClass, Surface};
+pub use road::{Road, RoadClass, Surface, LANE_WIDTH_M};
 
 use crate::geom::Bounds;
 
@@ -29,6 +32,7 @@ pub struct World {
     pub wards: Vec<Ward>,
     pub buildings: Vec<Building>,
     pub roads: Vec<Road>,
+    pub junctions: Vec<Junction>,
     pub rivers: Vec<River>,
     pub lakes: Vec<Lake>,
     pub rails: Vec<Rail>,
@@ -64,6 +68,10 @@ impl World {
 
     pub fn river(&self, id: Id) -> Option<&River> {
         find(&self.rivers, id, |o| o.id)
+    }
+
+    pub fn junction(&self, id: Id) -> Option<&Junction> {
+        find(&self.junctions, id, |o| o.id)
     }
 
     pub fn lake(&self, id: Id) -> Option<&Lake> {

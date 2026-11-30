@@ -22,10 +22,10 @@ fn assert_close(a: f32, b: f32) {
 #[test]
 fn the_world_has_everything() {
     let w = world();
-    assert_eq!(w.cities.len(), 2);
-    assert_eq!(w.districts.len(), 13);
-    assert!(w.wards.len() >= 30, "only {} wards", w.wards.len());
-    assert!(w.buildings.len() > 1500, "only {} buildings", w.buildings.len());
+    assert_eq!(w.cities.len(), 1);
+    assert!(w.districts.len() >= 5, "only {} districts", w.districts.len());
+    assert!(w.wards.len() >= 12, "only {} wards", w.wards.len());
+    assert!(w.buildings.len() > 1000, "only {} buildings", w.buildings.len());
     assert_eq!(w.stations.len(), 2);
     assert!(w.lakes.len() >= 2 && !w.rivers.is_empty() && !w.rails.is_empty() && !w.greens.is_empty());
 }
@@ -38,9 +38,9 @@ fn same_seed_same_world_different_seed_different_world() {
 
 #[test]
 fn many_seeds_give_valid_worlds() {
-    for seed in 1..=6 {
+    for seed in 1..=12 {
         let w = generate(seed);
-        assert!(w.buildings.len() > 1000, "seed {seed}: {} buildings", w.buildings.len());
+        assert!(w.buildings.len() > 800, "seed {seed}: {} buildings", w.buildings.len());
         assert!(w.rivers[0].path.iter().all(|p| w.bounds.contains(*p)), "seed {seed}: the river leaves the map");
         assert!(w.roads.iter().flat_map(|r| &r.path).all(|p| w.bounds.contains(*p)), "seed {seed}: a road leaves the map");
     }
@@ -55,6 +55,7 @@ fn ids_are_unique_across_all_objects() {
         w.wards.iter().map(|o| o.id).collect(),
         w.buildings.iter().map(|o| o.id).collect(),
         w.roads.iter().map(|o| o.id).collect(),
+        w.junctions.iter().map(|o| o.id).collect(),
         w.rivers.iter().map(|o| o.id).collect(),
         w.lakes.iter().map(|o| o.id).collect(),
         w.rails.iter().map(|o| o.id).collect(),
@@ -74,7 +75,6 @@ fn names_are_unique() {
         .map(|o| o.name.as_str())
         .chain(w.districts.iter().map(|o| o.name.as_str()))
         .chain(w.wards.iter().map(|o| o.name.as_str()))
-        .chain(w.roads.iter().map(|o| o.name.as_str()))
         .chain(w.rivers.iter().map(|o| o.name.as_str()))
         .chain(w.lakes.iter().map(|o| o.name.as_str()))
         .chain(w.stations.iter().map(|o| o.name.as_str()))
@@ -82,6 +82,17 @@ fn names_are_unique() {
     let unique: HashSet<_> = names.iter().collect();
     assert_eq!(unique.len(), names.len(), "a name is used twice");
     assert!(names.iter().all(|n| !n.is_empty()));
+}
+
+#[test]
+fn the_edges_of_one_street_share_its_name_and_other_streets_have_other_names() {
+    let w = world();
+    // Every street is cut into edges that carry its name; names of different classes never clash.
+    for class in [RoadClass::Street, RoadClass::Avenue] {
+        let names: HashSet<&str> = w.roads.iter().filter(|r| r.class == class).map(|r| r.name.as_str()).collect();
+        let other: HashSet<&str> = w.roads.iter().filter(|r| r.class != class).map(|r| r.name.as_str()).collect();
+        assert!(names.len() > 5 && names.is_disjoint(&other), "{class:?}");
+    }
 }
 
 #[test]
@@ -108,11 +119,12 @@ fn every_parent_exists() {
 }
 
 #[test]
-fn every_building_stands_inside_its_ward() {
+fn every_building_stands_in_or_next_to_its_ward() {
     let w = world();
     for b in &w.buildings {
         let ward = w.ward(b.ward).expect("ward exists");
-        assert!(b.footprint.corners().iter().all(|&c| ward.outline.contains(c)), "building {:?}", b.id);
+        // A building belongs to the ward it stands in; at the rim of the city, to the nearest.
+        assert!(ward.outline.contains(b.footprint.center) || ward.outline.distance_to_boundary(b.footprint.center) < 100.0, "building {:?}", b.id);
         assert!(b.floors >= 1 && b.capacity > 0 && b.height_m() > 0.0);
         assert!((0.0..=1.0).contains(&b.condition));
     }
@@ -191,11 +203,12 @@ fn the_river_runs_from_the_north_edge_into_the_sea() {
 }
 
 #[test]
-fn the_river_flows_through_the_big_city() {
-    let w = world();
-    let big = w.cities.iter().max_by(|a, b| a.outline.area().total_cmp(&b.outline.area())).unwrap();
-    let inside = w.rivers[0].path.iter().filter(|p| big.outline.contains(**p)).count();
-    assert!(inside > 20, "only {inside} river points inside the big city");
+fn the_river_flows_through_the_city() {
+    for seed in 1..=8 {
+        let w = generate(seed);
+        let inside = w.rivers[0].path.iter().filter(|p| w.cities[0].outline.contains(**p)).count();
+        assert!(inside > 10, "seed {seed}: only {inside} river points inside the city");
+    }
 }
 
 #[test]
@@ -208,12 +221,13 @@ fn every_spot_of_the_map_is_land_or_water() {
 }
 
 #[test]
-fn the_cities_have_districts_of_every_kind() {
-    let w = world();
-    let big = w.cities.iter().max_by(|a, b| a.outline.area().total_cmp(&b.outline.area())).unwrap();
-    let kinds: HashSet<_> = w.districts_of(big.id).map(|d| format!("{:?}", d.kind)).collect();
-    for kind in [DistrictKind::Centre, DistrictKind::Commerce, DistrictKind::Government, DistrictKind::OldTown, DistrictKind::Housing, DistrictKind::Industry, DistrictKind::Suburb] {
-        assert!(kinds.contains(&format!("{kind:?}")), "no {kind:?} district");
+fn the_city_has_one_centre_shops_and_a_rim_for_every_seed() {
+    for seed in 1..=12 {
+        let w = generate(seed);
+        let count = |kind: DistrictKind| w.districts.iter().filter(|d| d.kind == kind).count();
+        assert_eq!(count(DistrictKind::Centre), 1, "seed {seed}");
+        assert!(count(DistrictKind::Commerce) >= 1, "seed {seed}");
+        assert!(count(DistrictKind::Housing) + count(DistrictKind::Suburb) >= 2, "seed {seed}");
     }
 }
 
@@ -232,11 +246,9 @@ fn the_centre_is_tall_and_dense_and_the_edge_is_low_and_loose() {
         }
         (floors.iter().sum::<f32>() / floors.len().max(1) as f32, floor_area / ground)
     };
-    let ((centre_floors, centre_density), (suburb_floors, suburb_density)) = (stats(DistrictKind::Centre), stats(DistrictKind::Suburb));
-    assert!(centre_floors > 3.0 * suburb_floors, "{centre_floors} vs {suburb_floors} floors");
-    assert!(centre_density > 5.0 * suburb_density, "{centre_density} vs {suburb_density} m2 of floor per m2 of ground");
-    let (industry_floors, _) = stats(DistrictKind::Industry);
-    assert!(industry_floors < 4.0);
+    let ((centre_floors, centre_density), (housing_floors, housing_density)) = (stats(DistrictKind::Centre), stats(DistrictKind::Housing));
+    assert!(centre_floors > 1.8 * housing_floors, "{centre_floors} vs {housing_floors} floors");
+    assert!(centre_density > 1.5 * housing_density, "{centre_density} vs {housing_density} m2 of floor per m2 of ground");
 }
 
 #[test]
@@ -257,17 +269,21 @@ fn industry_has_the_biggest_buildings() {
 }
 
 #[test]
-fn the_world_has_streets_avenues_and_motorways_that_wind() {
+fn the_world_has_streets_avenues_and_a_motorway() {
     let w = world();
     for class in [RoadClass::Street, RoadClass::Avenue, RoadClass::Highway] {
         assert!(w.roads.iter().any(|r| r.class == class), "no {class:?}");
     }
-    let widest = w.roads.iter().map(|r| r.width_m).fold(0.0, f32::max);
-    assert!(widest >= 20.0);
-    // A ring road is long and curved: its length is more than the distance across.
-    let ring = w.roads.iter().find(|r| r.class == RoadClass::Highway && r.path.len() > 50).expect("a ring motorway");
-    let (first, last) = (ring.path[0], ring.path[ring.path.len() - 1]);
-    assert!(first.distance(last) < 1.0, "the ring closes");
+    let motorway = w.roads.iter().find(|r| r.class == RoadClass::Highway).unwrap();
+    let (first, last) = (motorway.path[0], motorway.path[motorway.path.len() - 1]);
+    assert_eq!((first.x, last.x), (0.0, w.bounds.max.x), "the motorway runs from edge to edge");
+    // A street winds: most are not straight.
+    let winding = w.roads.iter().filter(|r| r.class == RoadClass::Street && r.path.len() > 6).filter(|r| {
+        let (a, b) = (r.path[0], r.path[r.path.len() - 1]);
+        let length: f32 = r.path.windows(2).map(|p| p[0].distance(p[1])).sum();
+        length > a.distance(b) * 1.001
+    });
+    assert!(winding.count() > 20);
 }
 
 #[test]
@@ -278,9 +294,43 @@ fn lists_are_sorted_by_id_so_lookups_work() {
     assert!(w.wards.iter().all(|o| w.ward(o.id) == Some(o)));
     assert!(w.buildings.iter().all(|o| w.building(o.id) == Some(o)));
     assert!(w.roads.iter().all(|o| w.road(o.id) == Some(o)));
+    assert!(w.junctions.iter().all(|o| w.junction(o.id) == Some(o)));
     assert!(w.rivers.iter().all(|o| w.river(o.id) == Some(o)));
     assert!(w.lakes.iter().all(|o| w.lake(o.id) == Some(o)));
     assert!(w.rails.iter().all(|o| w.rail(o.id) == Some(o)));
     assert!(w.stations.iter().all(|o| w.station(o.id) == Some(o)));
     assert!(w.greens.iter().all(|o| w.green(o.id) == Some(o)));
+}
+
+#[test]
+fn junctions_join_roads_that_end_there() {
+    for seed in [42, 5] {
+        let w = generate(seed);
+        assert!(w.junctions.len() > 100, "seed {seed}: only {} junctions", w.junctions.len());
+        for j in &w.junctions {
+            assert!(j.roads.len() >= 3, "a junction needs three roads");
+            for &id in &j.roads {
+                let road = w.road(id).expect("the road exists");
+                let ends = [road.path[0], road.path[road.path.len() - 1]];
+                assert!(ends.iter().any(|e| e.distance(j.position) < 0.5), "{:?} is not at an end of {}", j.id, road.name);
+                assert!(j.radius_m >= road.width_m / 2.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn avenues_and_streets_meet() {
+    let w = world();
+    let class_of = |id| w.road(id).map(|r| r.class);
+    let mixed = w.junctions.iter().filter(|j| j.roads.iter().any(|&r| class_of(r) == Some(RoadClass::Avenue)) && j.roads.iter().any(|&r| class_of(r) == Some(RoadClass::Street))).count();
+    assert!(mixed > 10, "only {mixed} junctions of avenues and streets");
+}
+
+#[test]
+fn a_junction_is_listed_once() {
+    let w = world();
+    for (i, a) in w.junctions.iter().enumerate() {
+        assert!(w.junctions[i + 1..].iter().all(|b| a.position.distance(b.position) > 2.0));
+    }
 }

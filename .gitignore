@@ -1,5 +1,5 @@
 # Build output
-/target/
+target/
 
 # Map data: large, downloaded or generated locally (see README)
 /data/
