@@ -23,7 +23,14 @@ const AREA_NAME_DELAY: u8 = 1;
 /// `(highest admin_level, minimum level)`, checked in order.
 const BOUNDARY_MIN_LEVEL: [(u8, u8); 4] = [(2, 0), (4, 3), (6, 7), (8, 10)];
 
-const BUILDING_MIN_LEVEL: u8 = MAX_LEVEL;
+/// A building appears once its footprint is this many pixels wide (a pixel is a 512th of a tile),
+/// but not before [`BUILDING_FIRST_LEVEL`]: coarser tiles would drown in buildings.
+const BUILDING_MIN_PIXELS: f64 = 2.0;
+const BUILDING_FIRST_LEVEL: u8 = 10;
+/// Towers are landmarks: from this height on they count as [`TALL_EXTENT_FACTOR`] times wider and
+/// show up earlier.
+const TALL_BUILDING_M: f32 = 50.0;
+const TALL_EXTENT_FACTOR: f64 = 3.0;
 
 /// Minimum level per place class, indexed by `PlaceClass as usize`
 /// (country, state, city, town, village, locality). A level-L cell is 180 / 2^L degrees.
@@ -44,7 +51,7 @@ const WORLD_HEIGHT_DEG: f64 = 180.0;
 pub fn min_level(feature: &Feature) -> Option<u8> {
     let bbox = feature.bbox()?;
     Some(match feature.kind {
-        Kind::Building { .. } => BUILDING_MIN_LEVEL,
+        Kind::Building { height_m } => building_min_level(&bbox, height_m),
         Kind::Road { class, .. } => ROAD_MIN_LEVEL[class as usize],
         Kind::Boundary { admin_level } => boundary_min_level(admin_level),
         Kind::Green | Kind::Water => extent_min_level(&bbox),
@@ -71,6 +78,19 @@ fn boundary_min_level(admin_level: u8) -> u8 {
         .iter()
         .find(|(highest, _)| admin_level <= *highest)
         .map_or(MAX_LEVEL, |&(_, level)| level)
+}
+
+/// Coarsest level showing a building: big ones early, small houses only at the finest level.
+fn building_min_level(bbox: &Bbox, height_m: Option<f32>) -> u8 {
+    let boost = if height_m.is_some_and(|h| h >= TALL_BUILDING_M) {
+        TALL_EXTENT_FACTOR
+    } else {
+        1.0
+    };
+    let extent = ground_extent_deg(bbox) * boost;
+    (BUILDING_FIRST_LEVEL..=MAX_LEVEL)
+        .find(|&level| extent >= tolerance_deg(level) * BUILDING_MIN_PIXELS)
+        .unwrap_or(MAX_LEVEL)
 }
 
 /// Coarsest level at which a land piece spans at least [`LAND_MIN_EXTENT_PIXELS`] pixels.
@@ -125,6 +145,28 @@ mod tests {
             geometry: Geometry::Area(Polygon::simple(outer)),
             names: None,
         }
+    }
+
+    #[test]
+    fn big_buildings_appear_earlier_than_houses_and_towers_earlier_than_blocks() {
+        let level = |size: f64, height_m| {
+            min_level(&square(Kind::Building { height_m }, 139.7, 35.7, size)).unwrap()
+        };
+        let house = level(0.00004, None); // about 4 m, a shed
+        let block = level(0.0003, None); // about 30 m
+        let stadium = level(0.002, None); // about 200 m
+        assert_eq!(house, MAX_LEVEL, "small houses only at the finest level");
+        assert!(
+            block < house && stadium < block,
+            "{house} {block} {stadium}"
+        );
+        assert!(stadium >= BUILDING_FIRST_LEVEL);
+        let tower = level(0.0003, Some(200.0));
+        assert!(
+            tower < block,
+            "a tower shows before a low block of the same footprint"
+        );
+        assert_eq!(level(0.0003, Some(10.0)), block, "only real height counts");
     }
 
     #[test]
@@ -211,8 +253,8 @@ mod tests {
     }
 
     #[test]
-    fn buildings_only_at_the_finest_level() {
-        let building = square(Kind::Building { height_m: None }, 8.0, 53.0, 0.0001);
+    fn tiny_buildings_only_at_the_finest_level() {
+        let building = square(Kind::Building { height_m: None }, 8.0, 53.0, 0.00004);
         assert_eq!(min_level(&building), Some(MAX_LEVEL));
     }
 

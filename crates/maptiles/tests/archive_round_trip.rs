@@ -74,7 +74,7 @@ impl Sample {
                 },
                 8.8,
                 53.07,
-                0.0002,
+                0.00004, // a shed: only the finest level shows it
             ),
             pond: square(Kind::Water, 2.35, 48.85, 0.0003),
         }
@@ -164,8 +164,8 @@ fn stats_and_index_describe_the_written_tiles() {
     assert_eq!(entry.feature_count, 1);
     assert!(entry.stored_len > 0);
     let tight = entry.bounds;
-    assert!(tight.min_lon <= 8.8 && tight.max_lon >= 8.8002);
-    assert!(tight.min_lat <= 53.07 && tight.max_lat >= 53.0702);
+    assert!(tight.min_lon <= 8.8 && tight.max_lon >= 8.80004);
+    assert!(tight.min_lat <= 53.07 && tight.max_lat >= 53.07004);
 }
 
 #[test]

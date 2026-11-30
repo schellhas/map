@@ -113,8 +113,10 @@ stretch of the Mercator projection (1 / cos latitude) is divided out, so the bar
 | Theme | Look |
 |---|---|
 | `COMMAND` (default) | Operations room: pure black, 128 grey grid, cool blues |
+| `SOFT` | Like Command but dark grey (16 16 16) instead of black, gentler colours: easier on the eyes |
 | `ATLAS` | Familiar map colours (beige land, blue water, green parks, orange roads) on a soft slate background, no pure black or white |
 | `PAPER` | Light and quiet: near-white land, grey roads |
+| `SATELLITE` | Satellite-photo colours as flat fills: dark green nature, grey roads, deep blue water |
 
 Meshes store a *role* per vertex (land, water, road class, ...), never a colour; a theme is a
 palette over those roles (`game/src/theme.rs`), so switching is instant and needs no rebuild.
@@ -242,5 +244,13 @@ Known limits and next steps:
   without it names are off. Bundling a font is still open. The menu and scale bar use a small
   built-in pixel font (upper case only).
 - The menu has no sliders or language setting yet.
-- Buildings appear only from tile level 14 (about 3 m per pixel); see the level-of-detail options in
-  `maptiles/src/lod.rs`.
+- Buildings appear by footprint size: big ones from tile level 10, towers (50 m and more) earlier,
+  houses of 10 m from level 13, sheds only at level 14 (`maptiles/src/lod.rs`). That makes the
+  Kanto archive about 28 % bigger.
+- **Land is missing at close zoom.** Features are stored once per level in the tile holding their
+  bounding-box centre, without clipping. A big land piece therefore exists only in its own centre
+  tile, so zoomed in far from that tile the land colour is gone and the background shows through.
+  Big water and green areas have the same problem. The fix is to clip big areas to every tile they
+  cover (and route them to every shard they touch).
+- Road widths: only 0.4 % of the roads in the Kanto data carry a `width` tag (0.2-1.4 % per class),
+  so wide roads cannot come from explicit data alone; see `Kind::Road::width_m`.

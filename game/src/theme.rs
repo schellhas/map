@@ -10,14 +10,25 @@ pub enum ThemeId {
     /// Intelligence-agency command room: pure black, greys, cool blues.
     #[default]
     Command,
+    /// Like Command, but not pure black: dark grey and gentler colours, easier on the eyes.
+    Soft,
     /// Familiar map colours on a soft background; easy on the eyes.
     Atlas,
     /// Light, quiet, print-like.
     Paper,
+    /// The colours of a satellite photo: dark green nature, grey roads, deep blue water; flat
+    /// colours, no textures.
+    Satellite,
 }
 
 impl ThemeId {
-    pub const ALL: [Self; 3] = [Self::Command, Self::Atlas, Self::Paper];
+    pub const ALL: [Self; 5] = [
+        Self::Command,
+        Self::Soft,
+        Self::Atlas,
+        Self::Paper,
+        Self::Satellite,
+    ];
 
     #[must_use]
     pub fn next(self) -> Self {
@@ -37,8 +48,10 @@ impl ThemeId {
     pub fn theme(self) -> &'static Theme {
         match self {
             Self::Command => &COMMAND,
+            Self::Soft => &SOFT,
             Self::Atlas => &ATLAS,
             Self::Paper => &PAPER,
+            Self::Satellite => &SATELLITE,
         }
     }
 }
@@ -94,6 +107,54 @@ fn command_colors(role: Role) -> Rgb {
         Role::RoadService => grey(82),
         Role::RoadPath => grey(58),
         Role::Highlight => [255, 32, 32],
+    }
+}
+
+fn soft_colors(role: Role) -> Rgb {
+    match role {
+        Role::Land => [26, 27, 30],
+        Role::Water => [30, 50, 72],
+        Role::WaterLine => [70, 110, 150],
+        Role::Green => [30, 48, 38],
+        Role::Roof => [112, 116, 124],
+        Role::Wall => [76, 80, 90],
+        Role::BoundaryCountry => [140, 148, 166],
+        Role::BoundaryRegion => [100, 108, 126],
+        Role::BoundaryDistrict => [74, 80, 96],
+        Role::BoundaryLocal => [54, 58, 70],
+        Role::RoadMotorway => grey(220),
+        Role::RoadTrunk => grey(205),
+        Role::RoadPrimary => grey(188),
+        Role::RoadSecondary => grey(160),
+        Role::RoadTertiary => grey(132),
+        Role::RoadResidential => grey(102),
+        Role::RoadService => grey(76),
+        Role::RoadPath => grey(56),
+        Role::Highlight => [255, 64, 64],
+    }
+}
+
+fn satellite_colors(role: Role) -> Rgb {
+    match role {
+        Role::Land => [96, 94, 90],
+        Role::Water => [22, 46, 70],
+        Role::WaterLine => [36, 70, 104],
+        Role::Green => [38, 60, 36],
+        Role::Roof => [150, 146, 140],
+        Role::Wall => [112, 108, 102],
+        Role::BoundaryCountry => [214, 210, 190],
+        Role::BoundaryRegion => [180, 176, 160],
+        Role::BoundaryDistrict => [150, 146, 132],
+        Role::BoundaryLocal => [124, 120, 108],
+        Role::RoadMotorway => grey(196),
+        Role::RoadTrunk => grey(184),
+        Role::RoadPrimary => grey(168),
+        Role::RoadSecondary => grey(150),
+        Role::RoadTertiary => grey(132),
+        Role::RoadResidential => grey(116),
+        Role::RoadService => grey(104),
+        Role::RoadPath => [112, 104, 92],
+        Role::Highlight => [255, 40, 40],
     }
 }
 
@@ -158,6 +219,32 @@ static COMMAND: Theme = Theme {
     colors: command_colors,
 };
 
+static SOFT: Theme = Theme {
+    name: "SOFT",
+    background: [16, 16, 16],
+    grid: [110, 110, 114],
+    ui: UiColors {
+        panel: [16, 16, 16],
+        text: [204, 208, 214],
+        dim: [116, 122, 134],
+        accent: [120, 190, 170],
+    },
+    colors: soft_colors,
+};
+
+static SATELLITE: Theme = Theme {
+    name: "SATELLITE",
+    background: [20, 42, 66],
+    grid: [140, 150, 160],
+    ui: UiColors {
+        panel: [24, 28, 24],
+        text: [226, 228, 220],
+        dim: [150, 156, 146],
+        accent: [214, 190, 96],
+    },
+    colors: satellite_colors,
+};
+
 static ATLAS: Theme = Theme {
     name: "ATLAS",
     background: [52, 64, 82],
@@ -210,6 +297,8 @@ mod tests {
     fn themes_are_found_by_name_in_any_case() {
         assert_eq!(ThemeId::from_name("atlas"), Some(ThemeId::Atlas));
         assert_eq!(ThemeId::from_name("PAPER"), Some(ThemeId::Paper));
+        assert_eq!(ThemeId::from_name("soft"), Some(ThemeId::Soft));
+        assert_eq!(ThemeId::from_name("Satellite"), Some(ThemeId::Satellite));
         assert_eq!(ThemeId::from_name("nope"), None);
     }
 
@@ -223,7 +312,12 @@ mod tests {
     #[test]
     fn only_the_light_theme_has_a_light_background_and_the_others_are_not_pure_black_or_white() {
         assert!(luma(ThemeId::Paper.theme().background) > luma(ThemeId::Atlas.theme().background));
-        for id in [ThemeId::Atlas, ThemeId::Paper] {
+        for id in [
+            ThemeId::Soft,
+            ThemeId::Atlas,
+            ThemeId::Paper,
+            ThemeId::Satellite,
+        ] {
             let bg = id.theme().background;
             assert!(bg != [0, 0, 0] && bg != [255, 255, 255], "{id:?}");
         }
