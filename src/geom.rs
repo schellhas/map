@@ -15,6 +15,11 @@ impl Point {
     pub fn distance(self, other: Self) -> f32 {
         (self.x - other.x).hypot(self.y - other.y)
     }
+
+    /// The point `t` of the way from `self` to `other` (0 is `self`, 1 is `other`).
+    pub fn lerp(self, other: Self, t: f32) -> Self {
+        Self::new(self.x + (other.x - self.x) * t, self.y + (other.y - self.y) * t)
+    }
 }
 
 /// Total length of a polyline.
@@ -63,6 +68,31 @@ impl Polygon {
         twice.abs() / 2.0
     }
 
+    /// The centre of mass of the enclosed area (the plain average of the points for a flat shape).
+    pub fn centroid(&self) -> Point {
+        let n = self.points.len();
+        let (mut twice_area, mut cx, mut cy) = (0.0, 0.0, 0.0);
+        for i in 0..n {
+            let (a, b) = (self.points[i], self.points[(i + 1) % n]);
+            let cross = a.x * b.y - b.x * a.y;
+            twice_area += cross;
+            cx += (a.x + b.x) * cross;
+            cy += (a.y + b.y) * cross;
+        }
+        if twice_area.abs() < 1e-3 {
+            let sum = self.points.iter().fold((0.0, 0.0), |s, p| (s.0 + p.x, s.1 + p.y));
+            return Point::new(sum.0 / n.max(1) as f32, sum.1 / n.max(1) as f32);
+        }
+        Point::new(cx / (3.0 * twice_area), cy / (3.0 * twice_area))
+    }
+
+    /// Distance from `p` to the outline (not to the area).
+    pub fn distance_to_boundary(&self, p: Point) -> f32 {
+        let mut closed = self.points.clone();
+        closed.extend(self.points.first());
+        distance_to_path(&closed, p)
+    }
+
     /// Point in polygon by ray casting.
     pub fn contains(&self, p: Point) -> bool {
         let n = self.points.len();
@@ -90,6 +120,28 @@ impl Bounds {
             min: Point::new(x, y),
             max: Point::new(x + width, y + height),
         }
+    }
+
+    /// The smallest box around all `points`.
+    pub fn enclosing(points: &[Point]) -> Self {
+        let first = points.first().copied().unwrap_or_default();
+        points.iter().fold(Self { min: first, max: first }, |b, p| Self {
+            min: Point::new(b.min.x.min(p.x), b.min.y.min(p.y)),
+            max: Point::new(b.max.x.max(p.x), b.max.y.max(p.y)),
+        })
+    }
+
+    /// True when the two boxes share at least a point.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.max.x >= other.min.x
+            && self.min.x <= other.max.x
+            && self.max.y >= other.min.y
+            && self.min.y <= other.max.y
+    }
+
+    /// True when `other` lies completely inside this box.
+    pub fn encloses(&self, other: &Self) -> bool {
+        self.contains(other.min) && self.contains(other.max)
     }
 
     pub fn width(&self) -> f32 {
@@ -152,6 +204,26 @@ impl Rect {
         self.length * self.depth
     }
 
+    /// True when the two rectangles share some area (touching edges do not count).
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let (a, b) = (self.corners(), other.corners());
+        [self.angle, other.angle].into_iter().all(|angle| {
+            let (sin, cos) = angle.sin_cos();
+            [(cos, sin), (-sin, cos)].into_iter().all(|(ax, ay)| {
+                let project = |c: &[Point; 4]| {
+                    c.iter().map(|p| p.x * ax + p.y * ay).fold((f32::MAX, f32::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)))
+                };
+                let ((a_lo, a_hi), (b_lo, b_hi)) = (project(&a), project(&b));
+                a_lo < b_hi && b_lo < a_hi
+            })
+        })
+    }
+
+    /// The same rectangle, `margin` metres bigger on every side.
+    pub fn grown(&self, margin: f32) -> Self {
+        Self { length: self.length + 2.0 * margin, depth: self.depth + 2.0 * margin, ..*self }
+    }
+
     /// The four corners, clockwise on screen.
     pub fn corners(&self) -> [Point; 4] {
         let (sin, cos) = self.angle.sin_cos();
@@ -201,6 +273,44 @@ mod tests {
         assert!((area - 60_000.0).abs() < 1.0);
         assert_eq!(cells[0].min, b.min);
         assert_eq!(cells[5].max, b.max);
+    }
+
+    #[test]
+    fn enclosing_overlaps_and_encloses() {
+        let a = Bounds::enclosing(&[Point::new(5.0, 9.0), Point::new(1.0, 2.0), Point::new(3.0, 4.0)]);
+        assert_eq!((a.min, a.max), (Point::new(1.0, 2.0), Point::new(5.0, 9.0)));
+        let inner = Bounds::new(2.0, 3.0, 1.0, 1.0);
+        let apart = Bounds::new(10.0, 10.0, 1.0, 1.0);
+        assert!(a.overlaps(&inner) && !a.overlaps(&apart));
+        assert!(a.encloses(&inner) && !inner.encloses(&a));
+    }
+
+    #[test]
+    fn rectangles_overlap_only_when_they_share_area() {
+        let rect = |x: f32, angle: f32| Rect { center: Point::new(x, 0.0), length: 10.0, depth: 4.0, angle };
+        assert!(rect(0.0, 0.0).overlaps(&rect(8.0, 0.0)));
+        assert!(!rect(0.0, 0.0).overlaps(&rect(10.0, 0.0)), "touching is not overlapping");
+        assert!(!rect(0.0, 0.0).overlaps(&rect(20.0, 0.3)));
+        // A rotated rectangle can reach into a gap that the bounding boxes would block.
+        let tilted = Rect { center: Point::new(0.0, 6.0), length: 10.0, depth: 2.0, angle: 0.0 };
+        let diagonal = Rect { center: Point::new(7.5, 6.5), length: 10.0, depth: 1.0, angle: 0.9 };
+        assert!(!tilted.overlaps(&diagonal));
+        assert!(rect(0.0, 0.0).grown(2.0).overlaps(&rect(11.0, 0.0)));
+    }
+
+    #[test]
+    fn centroid_and_boundary_distance() {
+        let square = Bounds::new(0.0, 0.0, 10.0, 10.0).to_polygon();
+        assert!(square.centroid().distance(Point::new(5.0, 5.0)) < EPS);
+        assert!((square.distance_to_boundary(Point::new(5.0, 2.0)) - 2.0).abs() < EPS);
+        assert!((square.distance_to_boundary(Point::new(5.0, 12.0)) - 2.0).abs() < EPS);
+    }
+
+    #[test]
+    fn lerp_goes_from_one_point_to_the_other() {
+        let (a, b) = (Point::new(0.0, 10.0), Point::new(10.0, 20.0));
+        assert_eq!(a.lerp(b, 0.0), a);
+        assert_eq!(a.lerp(b, 0.5), Point::new(5.0, 15.0));
     }
 
     #[test]

@@ -1,5 +1,6 @@
-use light::backend::png;
+use light::backend::{png, window};
 use light::draw::draw_world;
+use light::game::Game;
 use light::view::View;
 use light::{generate, World};
 use std::path::Path;
@@ -9,13 +10,23 @@ const SEED: u64 = 42;
 const SCREENSHOT_WIDTH_PX: u32 = 1600;
 const SCREENSHOT_HEIGHT_PX: u32 = 1200;
 
-const USAGE: &str = "usage: light [--screenshot <file.png>]";
+const WINDOW_SIZE: (f32, f32) = (1280.0, 800.0);
+
+const USAGE: &str = "usage: light                      play
+       light --screenshot <file.png>  paint the whole map into a PNG, no window
+       light --summary                count the objects of the world";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let world = generate(SEED);
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => print_summary(&world),
+        [] => {
+            if let Err(error) = window::run(Game::new(world, WINDOW_SIZE.0, WINDOW_SIZE.1)) {
+                eprintln!("error: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+        ["--summary"] => print_summary(&world),
         ["--screenshot", file] => {
             if let Err(error) = screenshot(&world, Path::new(file)) {
                 eprintln!("error: {error}");

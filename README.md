@@ -61,6 +61,25 @@ Everything has an id, a name where it makes sense, and numbers that mean somethi
 two-lane road of 7 m is different from a six-lane avenue of 24 m; a swamp cannot be built on; a
 river with a high flow floods when it rains).
 
+### The starting world
+
+Everything on the map is something: where nothing else is, there is plain, so there are no holes.
+The generator (`generate`) builds, from a seed:
+
+- **Sea and river**: the sea lies along the south edge. A river runs from the north edge, winds
+  through the big city and ends in the sea (with a swamp in its delta). A lake lies in the east.
+- **A big city and a town**: cities are rings and spokes bent by noise (so streets wind and the
+  outline is not round). The outer ring of the big city is a motorway, the district borders are
+  avenues, the rest are streets. Rails and motorways link the cities and run to the map edges.
+- **Districts with a purpose**, from the middle outwards: *Centre* (the tallest buildings), then
+  *Commerce*, *Government* and *Old Town*, then *Housing* and *Industry* (south, towards the river
+  mouth), then loose *Suburbs*. Each kind decides density, height, plot size (the old town is
+  small and tight, industry has big halls, the suburbs have small houses with gardens), age and
+  the mix of uses. Some blocks are parks.
+- **Land cover**: forests, meadows, farmland (around the cities), scrub, rock and swamp.
+
+The colours of the default theme are flat and look like a satellite photo.
+
 ### The name hierarchy: City > District > Ward
 
 Every city has three levels, from big to small, each with its own name and its own outline:
@@ -90,6 +109,23 @@ The point of the game is to act on what is on the map, so selection is the base 
 - **Pan** with the left mouse button on empty ground or the middle button, **zoom** with the wheel
   (towards the cursor). Names appear by zoom level: cities far out, districts closer, wards and
   streets close, building details closest.
+
+### Controls (as implemented)
+
+| Input | Does |
+|---|---|
+| Left click | select the thing under the cursor (station, building, road, rail, river, the named area of the current zoom level, green area); empty ground clears |
+| Shift + click | add or remove a thing |
+| Shift + drag | select everything completely inside the box |
+| Drag with the left or middle button | pan |
+| Mouse wheel | zoom towards the cursor |
+| `/` | search by name (cities, districts, wards, streets, the river, lakes, stations), `Enter` flies there and selects, `Esc` cancels |
+| `Esc` | clear the selection |
+
+Which named areas are shown and picked depends on the zoom: cities far out, districts closer,
+wards close up. Zoomed out, only the big things can be picked (areas, big roads, rails, water,
+stations); buildings and small streets are picked at the ward level. The open plain is the
+background: a click on it clears the selection. The frame rate is shown top right. Run `cargo run` to play, `cargo run -- --screenshot map.png` for a picture without a window.
 
 Not in the first version: themes, tilt/rotation, sound, saving. The first version is only: the
 world, drawing it, selecting things, the info panel.

@@ -1,9 +1,15 @@
 //! The 2D camera: where the world is on the screen.
 
 use crate::geom::{Bounds, Point};
+use crate::world::AreaLevel;
 
 const MIN_SCALE: f32 = 0.02;
 const MAX_SCALE: f32 = 40.0;
+/// Below this scale (pixels per metre) cities are shown, from here to `WARD_SCALE` districts, then wards.
+const DISTRICT_SCALE: f32 = 0.2;
+const WARD_SCALE: f32 = 0.5;
+const MIN_SHOWN_M: f32 = 120.0;
+const SHOWN_FILL: f32 = 0.66;
 
 /// Maps world metres to screen pixels. `center` is the world point in the middle of the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,13 +19,15 @@ pub struct View {
     pub scale: f32,
     pub width_px: f32,
     pub height_px: f32,
+    /// The centre of the view cannot leave this area, so the map cannot be lost.
+    pub limits: Bounds,
 }
 
 impl View {
     /// A view that shows all of `bounds`.
     pub fn fit(bounds: Bounds, width_px: f32, height_px: f32) -> Self {
         let scale = (width_px / bounds.width()).min(height_px / bounds.height());
-        Self { center: bounds.center(), scale, width_px, height_px }
+        Self { center: bounds.center(), scale, width_px, height_px, limits: bounds }
     }
 
     pub fn to_screen(&self, p: Point) -> Point {
@@ -40,6 +48,7 @@ impl View {
     pub fn pan(&mut self, dx_px: f32, dy_px: f32) {
         self.center.x -= dx_px / self.scale;
         self.center.y -= dy_px / self.scale;
+        self.keep_in_limits();
     }
 
     /// Zooms by `factor` so that the world point under `screen` stays under it.
@@ -49,6 +58,33 @@ impl View {
         let moved = self.to_world(screen);
         self.center.x += anchor.x - moved.x;
         self.center.y += anchor.y - moved.y;
+        self.keep_in_limits();
+    }
+
+    /// Centres `area` and zooms so that it fills about two thirds of the screen. Tiny areas (a
+    /// single station) are shown with a minimum size around them.
+    pub fn show(&mut self, area: Bounds) {
+        let (w, h) = (area.width().max(MIN_SHOWN_M), area.height().max(MIN_SHOWN_M));
+        let fit = (self.width_px / w).min(self.height_px / h) * SHOWN_FILL;
+        self.scale = fit.clamp(MIN_SCALE, MAX_SCALE);
+        self.center = area.center();
+        self.keep_in_limits();
+    }
+
+    fn keep_in_limits(&mut self) {
+        self.center.x = self.center.x.clamp(self.limits.min.x, self.limits.max.x);
+        self.center.y = self.center.y.clamp(self.limits.min.y, self.limits.max.y);
+    }
+
+    /// Which named areas are shown (and picked) at this zoom: cities far out, wards close up.
+    pub fn area_level(&self) -> AreaLevel {
+        if self.scale < DISTRICT_SCALE {
+            AreaLevel::City
+        } else if self.scale < WARD_SCALE {
+            AreaLevel::District
+        } else {
+            AreaLevel::Ward
+        }
     }
 
     /// The part of the world that is on the screen.
@@ -107,6 +143,38 @@ mod tests {
         let before = v.to_screen(p);
         v.pan(25.0, -10.0);
         assert_near(v.to_screen(p), Point::new(before.x + 25.0, before.y - 10.0));
+    }
+
+    #[test]
+    fn show_centres_and_fits_an_area() {
+        let mut v = view();
+        let area = Bounds::new(1000.0, 1000.0, 400.0, 200.0);
+        v.show(area);
+        assert_near(v.center, area.center());
+        let on_screen = v.to_screen(area.max);
+        assert!(on_screen.x < v.width_px && on_screen.y < v.height_px);
+        v.show(Bounds::new(5.0, 5.0, 0.0, 0.0));
+        assert!(v.scale.is_finite() && v.scale <= MAX_SCALE);
+    }
+
+    #[test]
+    fn the_area_level_follows_the_zoom() {
+        let mut v = view();
+        v.scale = 0.05;
+        assert_eq!(v.area_level(), AreaLevel::City);
+        v.scale = 0.3;
+        assert_eq!(v.area_level(), AreaLevel::District);
+        v.scale = 2.0;
+        assert_eq!(v.area_level(), AreaLevel::Ward);
+    }
+
+    #[test]
+    fn the_view_cannot_leave_the_map() {
+        let mut v = view();
+        v.pan(-1e7, 1e7);
+        assert_eq!(v.center, Point::new(4000.0, 0.0));
+        v.zoom_at(Point::new(0.0, 0.0), 2.0);
+        assert!(v.limits.contains(v.center));
     }
 
     #[test]

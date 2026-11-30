@@ -1,78 +1,178 @@
-//! Nature: the river and the green areas.
+//! Nature: the sea, a lake, the river and the land cover. Every spot of the map is something: where
+//! nothing else is, there is plain.
 
-use super::{names::RIVER_NAME, Generator, MAP_HEIGHT_M};
-use crate::geom::{Point, Polygon};
-use crate::world::{BankKind, Green, GreenKind, River, World};
+use super::names::{LAKE_NAME, RIVER_NAME, SEA_NAME};
+use super::noise::Noise;
+use super::{Generator, MAP_HEIGHT_M, MAP_WIDTH_M};
+use crate::geom::{Bounds, Point, Polygon};
+use crate::world::{BankKind, Green, GreenKind, Lake, River, World};
 use std::f32::consts::TAU;
 
-const RIVER_CENTER_X: f32 = 2025.0;
-const RIVER_MEANDER_M: f32 = 70.0;
-const RIVER_STEP_M: f32 = 100.0;
+/// The coast runs along the south of the map; this is its average distance from the north edge.
+const COAST_Y_M: f32 = 2770.0;
+const COAST_BEND_M: f32 = 70.0;
+const COAST_STEP_M: f32 = 50.0;
 
-const PATCH_VERTICES: usize = 28;
+const RIVER_X_M: f32 = 1900.0;
+const RIVER_MEANDER_M: f32 = 170.0;
+const RIVER_STEP_M: f32 = 40.0;
+/// The river ends this far inside the sea.
+const RIVER_INTO_SEA_M: f32 = 25.0;
 
-/// A green area: its kind, its centre and its rough radius in metres.
-struct Patch {
-    kind: GreenKind,
-    x: f32,
-    y: f32,
-    radius: f32,
+const LAKE_CENTER: Point = Point::new(3560.0, 1950.0);
+const LAKE_RADIUS_M: f32 = 230.0;
+
+const BLOB_VERTICES: usize = 40;
+/// How many patches of land cover are scattered over the map.
+const PATCHES: usize = 34;
+const PLACEMENT_TRIES: usize = 600;
+/// Open space kept between a patch and a city.
+const CITY_CLEARANCE_M: f32 = 40.0;
+
+/// The shore of the sea.
+#[derive(Clone, Copy)]
+pub struct Coast {
+    noise: Noise,
 }
 
-const PATCHES: [Patch; 6] = [
-    Patch { kind: GreenKind::LightForest, x: 900.0, y: 350.0, radius: 330.0 },
-    Patch { kind: GreenKind::DenseForest, x: 3200.0, y: 400.0, radius: 300.0 },
-    Patch { kind: GreenKind::Swamp, x: 2000.0, y: 2750.0, radius: 160.0 },
-    Patch { kind: GreenKind::Meadow, x: 700.0, y: 2750.0, radius: 180.0 },
-    Patch { kind: GreenKind::Farmland, x: 3000.0, y: 2750.0, radius: 200.0 },
-    Patch { kind: GreenKind::Scrub, x: 1800.0, y: 300.0, radius: 120.0 },
-];
+impl Coast {
+    pub fn new(noise: Noise) -> Self {
+        Self { noise }
+    }
 
-/// A river that runs from the north edge to the south edge between the two cities.
-pub(super) fn add_river(g: &mut Generator, world: &mut World) {
+    /// Distance of the shore from the north edge at `x`.
+    pub fn y_at(&self, x: f32) -> f32 {
+        COAST_Y_M + COAST_BEND_M * self.noise.fbm(x / 600.0 + 40.0, 7.0, 3)
+    }
+}
+
+/// A round place on the map that land cover must keep away from (a city).
+pub struct Disc {
+    pub center: Point,
+    pub radius: f32,
+}
+
+pub fn add_sea(g: &mut Generator, world: &mut World, coast: &Coast) {
+    let steps = (MAP_WIDTH_M / COAST_STEP_M) as usize;
+    let mut points: Vec<Point> = (0..=steps).map(|i| {
+        let x = i as f32 * COAST_STEP_M;
+        Point::new(x, coast.y_at(x))
+    }).collect();
+    points.extend([Point::new(MAP_WIDTH_M, MAP_HEIGHT_M), Point::new(0.0, MAP_HEIGHT_M)]);
+    world.lakes.push(Lake {
+        id: g.ids.issue(),
+        name: SEA_NAME.to_string(),
+        outline: Polygon::new(points),
+        depth_m: 45.0,
+        navigable: true,
+        water_quality: 0.8,
+    });
+}
+
+pub fn add_lake(g: &mut Generator, world: &mut World) {
+    let outline = blob(g, LAKE_CENTER, LAKE_RADIUS_M);
+    world.lakes.push(Lake {
+        id: g.ids.issue(),
+        name: LAKE_NAME.to_string(),
+        outline,
+        depth_m: g.rng.range(8.0, 16.0),
+        navigable: false,
+        water_quality: g.rng.range(0.7, 0.95),
+    });
+}
+
+/// A river from the north edge, winding south into the sea.
+pub fn add_river(g: &mut Generator, world: &mut World, coast: &Coast) {
     let phase = g.rng.range(0.0, TAU);
-    let steps = (MAP_HEIGHT_M / RIVER_STEP_M) as usize;
-    let path = (0..=steps)
-        .map(|i| {
-            let y = i as f32 * RIVER_STEP_M;
-            Point::new(RIVER_CENTER_X + RIVER_MEANDER_M * (y / 400.0 + phase).sin(), y)
-        })
-        .collect();
+    let noise = g.noise;
+    let mut path = Vec::new();
+    let mut y = 0.0;
+    loop {
+        let x = RIVER_X_M + RIVER_MEANDER_M * (y / 560.0 + phase).sin() + 60.0 * noise.value(y / 300.0, 11.0);
+        path.push(Point::new(x, y));
+        if y >= coast.y_at(x) + RIVER_INTO_SEA_M {
+            break;
+        }
+        y += RIVER_STEP_M;
+    }
     world.rivers.push(River {
         id: g.ids.issue(),
         name: RIVER_NAME.to_string(),
         path,
-        flow_m3s: g.rng.range(60.0, 110.0),
-        depth_m: g.rng.range(3.0, 5.0),
-        width_m: g.rng.range(35.0, 45.0),
+        flow_m3s: g.rng.range(80.0, 130.0),
+        depth_m: g.rng.range(4.0, 6.0),
+        width_m: g.rng.range(44.0, 56.0),
         navigable: true,
         bank: BankKind::Natural,
-        water_quality: g.rng.range(0.6, 0.9),
+        water_quality: g.rng.range(0.6, 0.85),
     });
 }
 
-pub(super) fn add_greens(g: &mut Generator, world: &mut World) {
-    for patch in &PATCHES {
-        let outline = blob(g, patch);
-        world.greens.push(Green {
-            id: g.ids.issue(),
-            kind: patch.kind,
-            outline,
-            buildable: patch.kind.buildable(),
-            fertility: vary(g, patch.kind.base_fertility()),
-            wetness: vary(g, patch.kind.base_wetness()),
-        });
+/// Plain everywhere, with forests, farmland, scrub, swamp and rock scattered over it, but not on
+/// cities, the sea or the lake. The delta of the river is swamp.
+pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, avoid: &[Disc]) {
+    let mut patches: Vec<(GreenKind, Polygon)> = Vec::new();
+    let mouth = world.rivers.first().and_then(|r| r.path.last().copied());
+    if let Some(mouth) = mouth {
+        patches.push((GreenKind::Swamp, blob(g, Point::new(mouth.x, mouth.y - 90.0), 150.0)));
+    }
+    // Farmland around the cities, the rest anywhere.
+    for disc in avoid {
+        for _ in 0..4 {
+            let angle = g.rng.range(0.0, TAU);
+            let distance = disc.radius + g.rng.range(250.0, 650.0);
+            let center = Point::new(disc.center.x + distance * angle.cos(), disc.center.y + distance * angle.sin());
+            let radius = g.rng.range(170.0, 300.0);
+            place(g, coast, avoid, &mut patches, GreenKind::Farmland, center, radius);
+        }
+    }
+    let mut tries = 0;
+    while patches.len() < PATCHES && tries < PLACEMENT_TRIES {
+        tries += 1;
+        let kind = g.rng.pick_weighted(&[
+            (GreenKind::LightForest, 30),
+            (GreenKind::DenseForest, 22),
+            (GreenKind::Meadow, 22),
+            (GreenKind::Scrub, 14),
+            (GreenKind::Farmland, 8),
+            (GreenKind::Rocky, 8),
+            (GreenKind::Swamp, 4),
+        ]);
+        let radius = g.rng.range(110.0, 330.0);
+        let center = Point::new(g.rng.range(radius, MAP_WIDTH_M - radius), g.rng.range(radius, MAP_HEIGHT_M - radius));
+        place(g, coast, avoid, &mut patches, kind, center, radius);
+    }
+
+    // The plain first, then the big patches, so smaller ones are drawn on top.
+    patches.sort_by(|a, b| b.1.area().total_cmp(&a.1.area()));
+    let plain = Bounds::new(0.0, 0.0, MAP_WIDTH_M, MAP_HEIGHT_M).to_polygon();
+    for (kind, outline) in std::iter::once((GreenKind::Plain, plain)).chain(patches) {
+        let (fertility, wetness) = (vary(g, kind.base_fertility()), vary(g, kind.base_wetness()));
+        world.greens.push(Green { id: g.ids.issue(), kind, outline, buildable: kind.buildable(), fertility, wetness });
     }
 }
 
-/// A roundish outline with a ragged edge.
-fn blob(g: &mut Generator, patch: &Patch) -> Polygon {
+/// Adds the patch if it is on dry land and clear of all cities.
+fn place(g: &mut Generator, coast: &Coast, avoid: &[Disc], patches: &mut Vec<(GreenKind, Polygon)>, kind: GreenKind, center: Point, radius: f32) {
+    let in_bounds = center.x - radius >= 0.0 && center.x + radius <= MAP_WIDTH_M && center.y - radius >= 0.0;
+    let on_land = center.y + radius < coast.y_at(center.x) - 10.0;
+    let clear_of_cities = avoid.iter().all(|d| d.center.distance(center) > d.radius + radius + CITY_CLEARANCE_M);
+    let clear_of_lake = LAKE_CENTER.distance(center) > LAKE_RADIUS_M + radius + 20.0;
+    if in_bounds && on_land && clear_of_cities && clear_of_lake {
+        patches.push((kind, blob(g, center, radius)));
+    }
+}
+
+/// A roundish outline with an irregular edge.
+fn blob(g: &mut Generator, center: Point, radius: f32) -> Polygon {
+    let noise = g.noise;
     Polygon::new(
-        (0..PATCH_VERTICES)
+        (0..BLOB_VERTICES)
             .map(|i| {
-                let angle = TAU * i as f32 / PATCH_VERTICES as f32;
-                let radius = patch.radius * g.rng.range(0.8, 1.0);
-                Point::new(patch.x + radius * angle.cos(), patch.y + radius * angle.sin())
+                let angle = TAU * i as f32 / BLOB_VERTICES as f32;
+                let wobble = noise.fbm(center.x * 0.01 + angle.cos() * 1.6, center.y * 0.01 + angle.sin() * 1.6, 3);
+                let r = radius * (1.0 + 0.32 * wobble);
+                Point::new(center.x + r * angle.cos(), center.y + r * angle.sin())
             })
             .collect(),
     )
@@ -80,4 +180,29 @@ fn blob(g: &mut Generator, patch: &Patch) -> Polygon {
 
 fn vary(g: &mut Generator, base: f32) -> f32 {
     (base + g.rng.range(-0.1, 0.1)).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_coast_stays_in_the_south() {
+        let coast = Coast::new(Noise::new(4));
+        assert!((0..=80).all(|i| {
+            let y = coast.y_at(i as f32 * 50.0);
+            y > COAST_Y_M - COAST_BEND_M - 1.0 && y < COAST_Y_M + COAST_BEND_M + 1.0
+        }));
+    }
+
+    #[test]
+    fn blobs_are_roundish_and_irregular() {
+        let mut g = Generator::new(1);
+        let center = Point::new(500.0, 500.0);
+        let outline = blob(&mut g, center, 200.0);
+        let radii: Vec<f32> = outline.points.iter().map(|p| p.distance(center)).collect();
+        assert!(radii.iter().all(|r| (100.0..=300.0).contains(r)));
+        assert!(radii.iter().cloned().fold(0.0, f32::max) - radii.iter().cloned().fold(f32::MAX, f32::min) > 10.0);
+        assert!(outline.contains(center));
+    }
 }

@@ -6,10 +6,15 @@
 
 pub mod backend;
 pub mod draw;
+pub mod font;
+pub mod game;
 pub mod generate;
+pub mod info;
 pub mod geom;
 pub mod rng;
+pub mod select;
 pub mod theme;
+pub mod ui;
 pub mod view;
 pub mod world;
 

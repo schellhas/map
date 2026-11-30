@@ -13,7 +13,17 @@ name = "light"
 path = "src/main.rs"
 
 [dependencies]
+softbuffer = "0.4.8"
 tiny-skia = "0.12.0"
+winit = "0.30"
+
+# Debug builds stay playable: the rasteriser is generic code that is compiled into our crate, so
+# everything is optimised; only the debug info is kept small.
+[profile.dev]
+opt-level = 3
+debug = "line-tables-only"
+debug-assertions = false
+overflow-checks = false
 
 [profile.release]
 opt-level = 3

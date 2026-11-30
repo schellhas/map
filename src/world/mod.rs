@@ -4,14 +4,16 @@ mod area;
 mod building;
 mod green;
 mod id;
+mod lake;
 mod rail;
 mod river;
 mod road;
 
-pub use area::{City, District, Ward};
+pub use area::{AreaLevel, City, District, DistrictKind, Ward};
 pub use building::{Building, Usage, FLOOR_HEIGHT_M};
 pub use green::{Green, GreenKind};
 pub use id::{Id, IdGen};
+pub use lake::Lake;
 pub use rail::{Rail, RailKind, Station, StationKind};
 pub use river::{BankKind, River};
 pub use road::{Road, RoadClass, Surface};
@@ -28,6 +30,7 @@ pub struct World {
     pub buildings: Vec<Building>,
     pub roads: Vec<Road>,
     pub rivers: Vec<River>,
+    pub lakes: Vec<Lake>,
     pub rails: Vec<Rail>,
     pub stations: Vec<Station>,
     pub greens: Vec<Green>,
@@ -36,6 +39,47 @@ pub struct World {
 impl World {
     pub fn new(bounds: Bounds) -> Self {
         Self { bounds, ..Self::default() }
+    }
+
+    // Every list is sorted by id (ids are issued in order), so a lookup is a binary search.
+    pub fn city(&self, id: Id) -> Option<&City> {
+        find(&self.cities, id, |o| o.id)
+    }
+
+    pub fn district(&self, id: Id) -> Option<&District> {
+        find(&self.districts, id, |o| o.id)
+    }
+
+    pub fn ward(&self, id: Id) -> Option<&Ward> {
+        find(&self.wards, id, |o| o.id)
+    }
+
+    pub fn building(&self, id: Id) -> Option<&Building> {
+        find(&self.buildings, id, |o| o.id)
+    }
+
+    pub fn road(&self, id: Id) -> Option<&Road> {
+        find(&self.roads, id, |o| o.id)
+    }
+
+    pub fn river(&self, id: Id) -> Option<&River> {
+        find(&self.rivers, id, |o| o.id)
+    }
+
+    pub fn lake(&self, id: Id) -> Option<&Lake> {
+        find(&self.lakes, id, |o| o.id)
+    }
+
+    pub fn rail(&self, id: Id) -> Option<&Rail> {
+        find(&self.rails, id, |o| o.id)
+    }
+
+    pub fn station(&self, id: Id) -> Option<&Station> {
+        find(&self.stations, id, |o| o.id)
+    }
+
+    pub fn green(&self, id: Id) -> Option<&Green> {
+        find(&self.greens, id, |o| o.id)
     }
 
     pub fn districts_of(&self, city: Id) -> impl Iterator<Item = &District> {
@@ -49,4 +93,8 @@ impl World {
     pub fn buildings_in(&self, ward: Id) -> impl Iterator<Item = &Building> {
         self.buildings.iter().filter(move |b| b.ward == ward)
     }
+}
+
+fn find<T>(items: &[T], id: Id, id_of: impl Fn(&T) -> Id) -> Option<&T> {
+    items.binary_search_by_key(&id, id_of).ok().map(|i| &items[i])
 }
