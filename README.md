@@ -35,7 +35,7 @@ All text in the game is English.
 > more attributes are still missing and will be decided while implementing. The goal is a world that
 > is **light and clean** (few concepts, plain numbers, no clutter) and at the same time **complete
 > and rich enough to be fun to play**: every object should answer "what is it, how big, how good, what
-> is it for". Extend it freely where it helps gameplay: more kinds of green area, more useful facts
+> is it for". The list of object *types* is open too (airports, lakes, harbours, power and water networks, terrain, zones ... are only the start). Extend it freely where it helps gameplay: more kinds of green area, more useful facts
 > about roads, and so on. When in doubt: add the data that makes a decision interesting, and leave
 > out what is only realism.
 
@@ -47,6 +47,14 @@ All text in the game is English.
 | **Rail** | polyline | tracks (how many run side by side), electrified, speed limit, gauge or kind (tram, regional, freight), condition, (capacity per hour) |
 | **Station** | point on a rail | name, platforms, kind (halt, regional, terminus, freight), capacity (passengers per hour), (rails it serves) |
 | **Green area** | polygon | kind: meadow, light forest, dense forest, swamp, (park, farmland, orchard, scrub, heath, beach, rocky ground ...), buildable or protected, fertility or wood yield, wetness, (wildlife, fire risk) |
+| **Lake / sea** | polygon | name, depth, area, water quality, fish, shore type, navigable, (tides, ice) |
+| **Airport** | polygons and points: runways, terminals | name, runways (length, count), terminals, capacity (flights per hour), noise zone, (cargo, ground links) |
+| **Harbour / port** | quay lines and a basin on a river or lake | name, berths, depth, crane capacity, (ferries, cargo) |
+| **Bridge, tunnel** | segments of a road or rail (see the ideas below) | length, clearance, load class, level |
+| **Power, water, waste** | points and lines: plants, pylons, pipes, plants | output or capacity, coverage, load (the utility networks that buildings need) |
+| **Parking, plaza, sports ground, cemetery** | polygons | name, capacity, (use) |
+| **Hill, ridge, cliff** | contour lines or polygons | height, slope (what can be built, where tunnels pay off) |
+| **Border, zone, landmark** | polygons and points | zoning (residential, industrial ...), protected areas, monuments with a name and a story |
 | **Ward, District, City** | polygons, nested | name, (population and statistics from the buildings inside) |
 
 Everything has an id, a name where it makes sense, and numbers that mean something in the game (a
