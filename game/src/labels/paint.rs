@@ -4,7 +4,7 @@
 use glam::Vec2;
 
 use super::placement::{Layout, Placed, marker_radius};
-use super::selection::Selection;
+use super::selection::SelectionSet;
 use crate::text::atlas::GlyphCache;
 use crate::text::batch::TextBatch;
 use crate::theme::Theme;
@@ -25,7 +25,7 @@ fn edge(a: Vec2, b: Vec2) -> [Vec2; 4] {
 /// Adds plate, border, marker and text of every label in `placed` to `text`, in that order.
 pub fn paint(
     placed: &[Placed<'_>],
-    selected: Option<&Selection>,
+    selected: &SelectionSet,
     cache: &mut GlyphCache,
     text: &mut TextBatch,
     theme: &Theme,
@@ -37,7 +37,7 @@ pub fn paint(
     for label in placed {
         let corners = label.plate.corners();
         text.quad(cache, corners, plate_color);
-        if selected.is_some_and(|s| s.is(label.label)) {
+        if selected.contains(label.label) {
             for i in 0..4 {
                 text.quad(cache, edge(corners[i], corners[(i + 1) % 4]), highlight);
             }
@@ -74,6 +74,7 @@ mod tests {
 
     use super::*;
     use crate::labels::placement::Plate;
+    use crate::labels::selection::Selection;
     use crate::text::atlas::Ink;
     use crate::text::font::Font;
     use crate::theme::ThemeId;
@@ -111,7 +112,7 @@ mod tests {
         }
     }
 
-    fn run(placed: &[Placed<'_>], selected: Option<&Selection>) -> Option<TextBatch> {
+    fn run(placed: &[Placed<'_>], selected: &SelectionSet) -> Option<TextBatch> {
         let font = Font::load_system().ok()?;
         let mut cache = GlyphCache::new(font);
         let mut text = TextBatch::new(Vec2::new(800.0, 600.0));
@@ -128,7 +129,7 @@ mod tests {
     #[test]
     fn a_place_draws_plate_marker_and_text() {
         let place = label(LabelKind::Place(PlaceClass::City));
-        let Some(text) = run(&[placed(&place, Layout::Marker)], None) else {
+        let Some(text) = run(&[placed(&place, Layout::Marker)], &SelectionSet::default()) else {
             return;
         };
         assert_eq!(text.vertices().len(), 3 * 6, "plate, marker and one glyph");
@@ -137,7 +138,7 @@ mod tests {
     #[test]
     fn other_labels_have_no_marker() {
         let lake = label(LabelKind::Lake);
-        let Some(text) = run(&[placed(&lake, Layout::Centered)], None) else {
+        let Some(text) = run(&[placed(&lake, Layout::Centered)], &SelectionSet::default()) else {
             return;
         };
         assert_eq!(text.vertices().len(), 2 * 6, "plate and one glyph");
@@ -146,13 +147,15 @@ mod tests {
     #[test]
     fn a_selected_label_gets_a_four_sided_border_between_plate_and_text() {
         let lake = label(LabelKind::Lake);
-        let selection = Selection::of(&lake);
-        let Some(text) = run(&[placed(&lake, Layout::Centered)], Some(&selection)) else {
+        let mut selection = SelectionSet::default();
+        selection.add(Selection::of(&lake));
+        let Some(text) = run(&[placed(&lake, Layout::Centered)], &selection) else {
             return;
         };
         assert_eq!(text.vertices().len(), (1 + 4 + 1) * 6);
-        let other = Selection::of(&label(LabelKind::River));
-        let Some(text) = run(&[placed(&lake, Layout::Centered)], Some(&other)) else {
+        let mut other = SelectionSet::default();
+        other.add(Selection::of(&label(LabelKind::River)));
+        let Some(text) = run(&[placed(&lake, Layout::Centered)], &other) else {
             return;
         };
         assert_eq!(
@@ -164,7 +167,9 @@ mod tests {
 
     #[test]
     fn nothing_placed_draws_nothing() {
-        let Some(text) = run(&[], None) else { return };
+        let Some(text) = run(&[], &SelectionSet::default()) else {
+            return;
+        };
         assert_eq!(text.vertices(), []);
     }
 

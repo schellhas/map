@@ -2,11 +2,11 @@
 
 use glam::Vec2;
 
-use super::canvas::{Canvas, Rect, rgba};
+use super::canvas::{Canvas, Color, Rect, rgba};
 use super::font::{ADVANCE, GLYPH_HEIGHT, text_width};
 use super::menu::{self, Action, Layout, MenuState};
 use super::scale_bar;
-use crate::theme::UiColors;
+use crate::theme::{Rgb, UiColors};
 
 const MARGIN: f32 = 6.0;
 const PADDING: f32 = 3.0;
@@ -26,6 +26,10 @@ pub struct Hud {
     pub meters_per_pixel: f64,
     /// Screen pixels per font pixel.
     pub scale: f32,
+    /// The rectangle being dragged for a box selection, in window pixels.
+    pub drag_box: Option<Rect>,
+    /// Colour of the selection (the box outline).
+    pub highlight: Rgb,
 }
 
 /// Draws the whole interface of one frame.
@@ -36,6 +40,30 @@ pub fn paint(canvas: &mut Canvas, hud: &Hud, ui: &UiColors) {
         paint_hint(canvas, hud.scale, ui);
     }
     paint_scale_bar(canvas, hud, ui);
+    if let Some(area) = hud.drag_box {
+        paint_outline(canvas, area, rgba(hud.highlight, 1.0));
+    }
+}
+
+/// A 1 px outline of `area`.
+fn paint_outline(canvas: &mut Canvas, area: Rect, color: Color) {
+    let (x1, y1) = (area.x + area.w, area.y + area.h);
+    for edge in [
+        Rect { h: 1.0, ..area },
+        Rect {
+            y: y1 - 1.0,
+            h: 1.0,
+            ..area
+        },
+        Rect { w: 1.0, ..area },
+        Rect {
+            x: x1 - 1.0,
+            w: 1.0,
+            ..area
+        },
+    ] {
+        canvas.rect(edge, color);
+    }
 }
 
 fn paint_hint(canvas: &mut Canvas, scale: f32, ui: &UiColors) {
@@ -133,6 +161,8 @@ mod tests {
             hover: None,
             meters_per_pixel,
             scale: 2.0,
+            drag_box: None,
+            highlight: [255, 0, 0],
         }
     }
 
@@ -140,6 +170,21 @@ mod tests {
         let mut canvas = Canvas::new(Vec2::new(1280.0, 720.0));
         paint(&mut canvas, hud, &ThemeId::Command.theme().ui);
         canvas.vertices().len()
+    }
+
+    #[test]
+    fn a_box_selection_draws_a_four_sided_outline() {
+        let plain = hud(false, 5.0);
+        let with_box = Hud {
+            drag_box: Some(Rect {
+                x: 100.0,
+                y: 100.0,
+                w: 200.0,
+                h: 80.0,
+            }),
+            ..plain
+        };
+        assert_eq!(count(&with_box), count(&plain) + 4 * 6);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use crate::settings::{BuildingView, NameMode};
 use crate::theme::ThemeId;
 
 pub const USAGE: &str = "usage: game [DATA.mtiles] [--view LAT,LON,ALTITUDE_M] [--map] \
-[--tilt DEGREES] [--heading DEGREES] [--negative-grid] [--theme NAME] [--names off|local|english] [--select NAME] [--top-down] [--menu] \
+[--tilt DEGREES] [--heading DEGREES] [--negative-grid] [--theme NAME] [--names off|local|english] [--select NAME] [--find NAME] [--search TEXT] [--top-down] [--menu] \
 [--screenshot FILE.png [--size WIDTHxHEIGHT]]";
 
 /// Picture size when `--size` is not given.
@@ -43,6 +43,10 @@ pub struct Options {
     pub names: NameMode,
     /// Start with the thing called this selected (and outlined).
     pub select: Option<String>,
+    /// Fly to the best match for this name and select it.
+    pub find: Option<String>,
+    /// Start with the search box open and this typed into it.
+    pub search: Option<String>,
     pub buildings: BuildingView,
     /// Start with the menu open.
     pub menu: bool,
@@ -123,6 +127,8 @@ impl Options {
                         .with_context(|| format!("--theme: unknown theme `{name}`"))?;
                 }
                 "--select" => options.select = Some(value("--select")?),
+                "--find" => options.find = Some(value("--find")?),
+                "--search" => options.search = Some(value("--search")?),
                 "--names" => {
                     options.names = match value("--names")?.as_str() {
                         "off" => NameMode::Off,

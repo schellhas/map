@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use glam::Vec2;
 
 use crate::cli::{Options, Screenshot};
@@ -10,6 +10,7 @@ use crate::hud_state;
 use crate::png;
 use crate::renderer::{Frame, Headless};
 use crate::scene::Scene;
+use crate::search::SearchBox;
 use crate::text::batch::TextBatch;
 use crate::ui::canvas::Canvas;
 use crate::ui::hud;
@@ -28,6 +29,14 @@ const UI_SCALE: f32 = 2.0;
 /// Fails without a GPU, if tiles cannot be streamed or the file cannot be written.
 pub fn run(options: &Options, shot: &Screenshot) -> Result<()> {
     let mut scene = Scene::new(options)?;
+    if let Some(query) = &options.find {
+        scene.wait_for_names();
+        let (_, entries) = scene.search(query);
+        let Some(entry) = entries.first() else {
+            bail!("nothing found for `{query}`");
+        };
+        scene.go_to(entry);
+    }
     let mut renderer = Headless::new(shot.width, shot.height)?;
     let viewport = renderer.viewport();
 
@@ -66,7 +75,14 @@ pub fn run(options: &Options, shot: &Screenshot) -> Result<()> {
     let mut interface = Canvas::new(size);
     let mut names = TextBatch::new(size);
     scene.paint_names(&tiles, &view, UI_SCALE, &mut names);
-    let state = hud_state::of(&scene, &view, options.menu, None, UI_SCALE);
+    let mut search = SearchBox::default();
+    if let Some(query) = &options.search {
+        scene.wait_for_names();
+        search.open();
+        search.type_text(query);
+    }
+    scene.paint_search(&search, size, UI_SCALE, &mut names);
+    let state = hud_state::of(&scene, &view, options.menu, None, UI_SCALE, None);
     hud::paint(&mut interface, &state, &scene.settings.theme.theme().ui);
     let pixels = renderer.render(&Frame {
         view: &view,

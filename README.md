@@ -91,6 +91,9 @@ level of the work units (default 7). For the planet expect roughly 45 GB of scra
 |---|---|
 | Mouse wheel | Zoom |
 | Left drag | Pan |
+| `/` or `Ctrl+F` | Search a name (places, boundaries, bigger roads, rivers, lakes, parks): type, Up/Down, Enter flies there and selects it, Esc closes. Japanese input works. |
+| Shift + click | Add a name to the selection (or remove it again) |
+| Shift + drag | Select everything named inside the rectangle |
 | Click a name | Select it: the thing is outlined with a 1 px red line (a street or river as a line, Tokyo or Shibuya as its boundary) |
 | Click the map | Clear the selection |
 | Right drag | Tilt and rotate (globe only) |
@@ -137,6 +140,16 @@ Together with `--view`, `--map`, `--tilt`, `--heading`, `--theme NAME`, `--top-d
 cargo run --release -p game -- data/kanto.mtiles --map --theme atlas --view 35.66,139.75,1500 --screenshot tokyo.png
 ```
 
+## Data principle
+
+The game only builds on data that is **widely available: 95-98 % of the world** (or of the things
+of its kind). Whatever is sparse in OpenStreetMap may be shown where it exists but never be needed:
+no game rule, no required UI field and no selection depends on it. Measured examples (Kanto):
+`lanes` is on 5 % of the roads and `width` on 0.4 %, `name:en` on about 7 % of the names,
+population only on bigger places. So: road widths come from the road class, the information about a
+selection uses what every object has (name where there is one, kind, geometry: length, area), and
+English names fall back to the local name.
+
 ## Vision: an interactive map
 
 The map is the game board, so everything on it must be something you can *act on*, not just look
@@ -151,11 +164,17 @@ at. The first step is selection: every name is clickable and outlines what it st
 
 Boundaries come from OSM `type=boundary` relations (admin levels 2-8), which carry the name and the
 full outline. A place is matched to its boundary by name (the local name first, then the English
-one); places without a boundary of their own just get a border around their label. Next steps on the
-same path: an information panel for the selection (area, population, class), selecting several
-things, search by name, and then game rules that work on districts and streets.
+one); places without a boundary of their own just get a border around their label. Selecting several things (Shift+click, Shift+drag) and searching by name work. Next steps on the
+same path: an information panel for the selection (what every object has: name, kind, length or
+area), selecting unnamed things such as buildings (needs object ids in the tiles), and then game
+rules that work on districts and streets.
 
-Limits today: the outline shows what is loaded for the current view (a long street or a big
+Search reads the names from the coarse tiles (zoom levels 0-11) when the game starts, in the
+background: places, boundaries and the bigger roads, rivers, lakes and parks are found; small
+streets are not (they need a name index in the archive). A result flies to the thing and outlines
+it even when its tiles are not loaded yet.
+
+Limits today: the outline of a click or a box selection shows what is loaded for the current view (a long street or a big
 prefecture is outlined only where its tiles are drawn); matching is by name, so two different
 things with the same name are both outlined.
 

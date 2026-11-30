@@ -33,6 +33,12 @@ impl Selection {
         }
     }
 
+    /// Whether `other` selects the same thing as this selection.
+    #[must_use]
+    pub fn same_as(&self, other: &Selection) -> bool {
+        same_group(self.kind, other.kind) && self.names == other.names
+    }
+
     /// Whether `label` is the selected label itself (same kind and names).
     #[must_use]
     pub fn is(&self, label: &Label) -> bool {
@@ -72,6 +78,65 @@ impl Selection {
         } else {
             by_local
         }
+    }
+}
+
+/// Everything that is selected at the moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelectionSet {
+    items: Vec<Selection>,
+}
+
+impl SelectionSet {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    /// Makes `selection` the only selected thing.
+    pub fn replace(&mut self, selection: Selection) {
+        self.items.clear();
+        self.items.push(selection);
+    }
+
+    /// Adds `selection` unless the same thing is selected already.
+    pub fn add(&mut self, selection: Selection) {
+        if !self.items.iter().any(|item| item.same_as(&selection)) {
+            self.items.push(selection);
+        }
+    }
+
+    /// Adds `selection`, or removes it if it is selected already.
+    pub fn toggle(&mut self, selection: Selection) {
+        let before = self.items.len();
+        self.items.retain(|item| !item.same_as(&selection));
+        if self.items.len() == before {
+            self.items.push(selection);
+        }
+    }
+
+    /// Whether `label` belongs to something selected.
+    #[must_use]
+    pub fn contains(&self, label: &Label) -> bool {
+        self.items.iter().any(|item| item.is(label))
+    }
+
+    /// The outlines of everything selected among `labels`.
+    #[must_use]
+    pub fn outlines(&self, labels: &[&Label]) -> Vec<Vec<LonLat>> {
+        self.items
+            .iter()
+            .flat_map(|item| item.outlines(labels))
+            .collect()
     }
 }
 
@@ -168,5 +233,44 @@ mod tests {
         assert!(selection.is(&label(LabelKind::Road(RoadClass::Tertiary), "Meiji", None)));
         assert!(!selection.is(&label(LabelKind::Road(RoadClass::Primary), "Other", None)));
         assert!(!selection.is(&label(LabelKind::River, "Meiji", None)));
+    }
+
+    #[test]
+    fn a_set_adds_toggles_and_replaces() {
+        let road =
+            |name: &str| Selection::of(&label(LabelKind::Road(RoadClass::Primary), name, None));
+        let mut set = SelectionSet::default();
+        assert!(set.is_empty());
+        set.add(road("A"));
+        set.add(road("A"));
+        set.add(road("B"));
+        assert_eq!(set.len(), 2, "the same thing is not added twice");
+        set.toggle(road("A"));
+        assert_eq!(set.len(), 1, "toggling a selected thing removes it");
+        set.toggle(road("C"));
+        assert_eq!(set.len(), 2);
+        set.replace(road("D"));
+        assert_eq!(set.len(), 1);
+        assert!(set.contains(&label(LabelKind::Road(RoadClass::Tertiary), "D", None)));
+        assert!(!set.contains(&label(LabelKind::Road(RoadClass::Tertiary), "A", None)));
+        set.clear();
+        assert!(set.is_empty());
+    }
+
+    #[test]
+    fn the_outlines_of_a_set_are_the_outlines_of_all_its_things() {
+        let mut set = SelectionSet::default();
+        set.add(Selection::of(&label(
+            LabelKind::Road(RoadClass::Primary),
+            "A",
+            None,
+        )));
+        set.add(Selection::of(&label(LabelKind::River, "B", None)));
+        let labels = [
+            label(LabelKind::Road(RoadClass::Primary), "A", None),
+            label(LabelKind::River, "B", None),
+            label(LabelKind::River, "C", None),
+        ];
+        assert_eq!(set.outlines(&all(&labels)).len(), 2);
     }
 }

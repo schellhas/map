@@ -49,6 +49,12 @@ impl TileStreamer {
         })
     }
 
+    /// The archive being streamed.
+    #[must_use]
+    pub fn archive(&self) -> Arc<Archive> {
+        Arc::clone(self.index.archive())
+    }
+
     /// Centre of the dataset as `(lat, lon)` in radians.
     #[must_use]
     pub fn dataset_center(&self) -> (f64, f64) {

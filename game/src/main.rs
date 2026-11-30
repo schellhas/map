@@ -7,6 +7,7 @@ mod png;
 mod renderer;
 mod scene;
 mod screenshot;
+mod search;
 mod settings;
 mod text;
 mod theme;

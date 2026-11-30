@@ -9,9 +9,13 @@ hard time limits on test runs.
   wins), drawn above the land and below everything else (water, green, buildings, boundaries, text,
   highlight). `lanes` is tagged on only 5.4 % of the roads (Kanto), so widths come from the class.
   Minimum width on screen about 1 px so roads never vanish when zoomed out.
-- [ ] **Info panel** for the selection: name, kind, admin level, area or length, population where OSM has it.
-- [ ] **Search by name**: type, fly there, select.
-- [ ] **Multi-select** and clearer selection feedback (cursor, hover highlight).
+- [ ] **Info panel** for the selection: name, kind, admin level, area or length computed from the
+  geometry. Only data that nearly everything has (95-98 %, see the data principle in the README);
+  sparse tags such as population may be shown where present but are never required.
+- [x] **Search by name**: type, fly there, select (places, boundaries, bigger roads, water, parks from
+  the coarse tiles; a full name index for small streets comes with the builder).
+- [x] **Multi-select**: Shift+click toggles, Shift+drag selects everything named in the rectangle.
+- [ ] Hover highlight; selecting unnamed things (buildings, unnamed roads) needs object ids in the tiles.
 - [ ] **Menu**: sliders (grid strength, label size), language setting, remember settings between runs.
 - [ ] **Label quality**: skip road names longer than the road, sea and ocean names, avoid duplicate
   labels for the same street in one view, language fallback by script.

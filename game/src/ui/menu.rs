@@ -18,11 +18,12 @@ pub enum Action {
     ToggleBuildingView,
     ResetTilt,
     Home,
+    OpenSearch,
 }
 
 impl Action {
     /// In menu order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::ToggleMapMode,
         Self::CycleTheme,
         Self::CycleNames,
@@ -30,6 +31,7 @@ impl Action {
         Self::ToggleBuildingView,
         Self::ResetTilt,
         Self::Home,
+        Self::OpenSearch,
     ];
 
     /// The hotkey and how the menu shows it.
@@ -43,6 +45,7 @@ impl Action {
             Self::ToggleBuildingView => (KeyCode::KeyB, "B"),
             Self::ResetTilt => (KeyCode::KeyR, "R"),
             Self::Home => (KeyCode::KeyH, "H"),
+            Self::OpenSearch => (KeyCode::Slash, "/"),
         }
     }
 
@@ -92,15 +95,19 @@ pub fn describe(action: Action, state: MenuState) -> (&'static str, &'static str
         ),
         Action::ResetTilt => ("RESET TILT", ""),
         Action::Home => ("GO HOME", ""),
+        Action::OpenSearch => ("SEARCH", ""),
     }
 }
 
-const CONTROLS: [(&str, &str); 8] = [
+const CONTROLS: [(&str, &str); 11] = [
     ("SCROLL", "ZOOM"),
     ("LEFT DRAG", "PAN"),
     ("RIGHT DRAG", "TILT AND ROTATE"),
     ("CLICK NAME", "SELECT + OUTLINE"),
     ("CLICK MAP", "CLEAR SELECTION"),
+    ("SHIFT+CLICK", "ADD TO SELECTION"),
+    ("SHIFT+DRAG", "SELECT AN AREA"),
+    ("/ OR CTRL+F", "SEARCH A NAME"),
     ("TAB", "MENU ON / OFF"),
     ("ESC", "CLOSE MENU / QUIT"),
     ("CLICK ROW", "OR USE ITS [KEY]"),
