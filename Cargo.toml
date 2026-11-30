@@ -1,0 +1,22 @@
+[package]
+name = "light"
+version = "0.1.0"
+edition = "2024"
+description = "A small, fast, fully playable city game on a flat 2D map"
+
+[lib]
+name = "light"
+path = "src/lib.rs"
+
+[[bin]]
+name = "light"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

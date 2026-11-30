@@ -193,7 +193,6 @@ the crossing rule above. None of that exists yet.
 - The habit of checking pictures headlessly (a PNG, no window) and of testing pure logic.
 - The rule that one decision lives in one place (themes will be a palette over *roles*, not colours
   scattered in the drawing code).
-- Resource caps: builds and tests run through the capped wrapper, see the global `~/.claude/CLAUDE.md`.
 
 ## Working rules
 
