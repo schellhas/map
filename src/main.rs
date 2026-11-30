@@ -1,9 +1,42 @@
-use light::generate;
+use light::backend::png;
+use light::draw::draw_world;
+use light::view::View;
+use light::{generate, World};
+use std::path::Path;
+use std::process::ExitCode;
 
 const SEED: u64 = 42;
+const SCREENSHOT_WIDTH_PX: u32 = 1600;
+const SCREENSHOT_HEIGHT_PX: u32 = 1200;
 
-fn main() {
+const USAGE: &str = "usage: light [--screenshot <file.png>]";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let world = generate(SEED);
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => print_summary(&world),
+        ["--screenshot", file] => {
+            if let Err(error) = screenshot(&world, Path::new(file)) {
+                eprintln!("error: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Paints the whole map into a PNG file, without opening a window.
+fn screenshot(world: &World, file: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let view = View::fit(world.bounds, SCREENSHOT_WIDTH_PX as f32, SCREENSHOT_HEIGHT_PX as f32);
+    png::save(&draw_world(world, &view), SCREENSHOT_WIDTH_PX, SCREENSHOT_HEIGHT_PX, file)
+}
+
+fn print_summary(world: &World) {
     println!("Light world (seed {SEED})");
     println!("  cities     {}", world.cities.len());
     println!("  districts  {}", world.districts.len());

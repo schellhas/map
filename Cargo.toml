@@ -13,6 +13,7 @@ name = "light"
 path = "src/main.rs"
 
 [dependencies]
+tiny-skia = "0.12.0"
 
 [profile.release]
 opt-level = 3

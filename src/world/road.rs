@@ -1,7 +1,8 @@
 use super::Id;
 use crate::geom::Point;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Ordered from the smallest to the biggest, which is also the order they are drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RoadClass {
     Alley,
     Street,
