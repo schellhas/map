@@ -1,0 +1,13 @@
+[package]
+name = "mapstream"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+glam.workspace = true
+mapcore.workspace = true
+mapdata.workspace = true
+maptiles.workspace = true
+
+[lints]
+workspace = true

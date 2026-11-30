@@ -1,0 +1,11 @@
+[package]
+name = "mapdata"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+osmpbf.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,25 @@
+[package]
+name = "game"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ab_glyph.workspace = true
+anyhow.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+mapcore.workspace = true
+mapdata.workspace = true
+mapmesh.workspace = true
+mapstream.workspace = true
+maptiles.workspace = true
+pollster.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+
+[dev-dependencies]
+# Validates the WGSL sources in tests, without a GPU.
+naga = { version = "30", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

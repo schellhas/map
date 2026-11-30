@@ -1,0 +1,12 @@
+[package]
+name = "maptiles"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lz4_flex.workspace = true
+mapdata.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
