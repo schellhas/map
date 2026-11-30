@@ -30,14 +30,23 @@ All text in the game is English.
 
 ### Objects and their data
 
+> **How to read this table.** It is a statement of *style and intent*, not a specification. It lists
+> the kind of data we want, not the final fields: real coordinates, ids, units, exact types and many
+> more attributes are still missing and will be decided while implementing. The goal is a world that
+> is **light and clean** (few concepts, plain numbers, no clutter) and at the same time **complete
+> and rich enough to be fun to play**: every object should answer "what is it, how big, how good, what
+> is it for". Extend it freely where it helps gameplay: more kinds of green area, more useful facts
+> about roads, and so on. When in doubt: add the data that makes a decision interesting, and leave
+> out what is only realism.
+
 | Object | Geometry | Data |
 |---|---|---|
-| **Road** | polyline | name, lanes (per direction or total), width in m, (class: street, avenue, highway) |
-| **River** | polyline, source to mouth | name, flow in m3/s, direction (from the path), depth in m, width in m |
-| **Building** | rectangle: centre, length, depth, angle | height in m, use: housing, health, office, education, commerce, industry, culture, civic ... |
-| **Rail** | polyline | tracks (how many run side by side), (electrified, speed) |
-| **Station** | point on a rail | name, platforms, (rails it serves) |
-| **Green area** | polygon | kind: meadow, light forest, dense forest, swamp, (park, field ...) |
+| **Road** | polyline | name, lanes (per direction or total), width in m, class (alley, street, avenue, highway), speed limit, one-way, surface (dirt, asphalt, cobble), sidewalks and bike lanes, parking, condition, (traffic load, noise) |
+| **River** | polyline, source to mouth | name, flow in m3/s, direction (from the path), depth in m, width in m, navigable (and boat size), bank type, flood level, water quality, (bridges and fords on it) |
+| **Building** | rectangle: centre, length, depth, angle | height in m (floors), use: housing, health, office, education, commerce, industry, culture, civic ..., capacity (people or jobs), age and condition, (energy, water and waste needs) |
+| **Rail** | polyline | tracks (how many run side by side), electrified, speed limit, gauge or kind (tram, regional, freight), condition, (capacity per hour) |
+| **Station** | point on a rail | name, platforms, kind (halt, regional, terminus, freight), capacity (passengers per hour), (rails it serves) |
+| **Green area** | polygon | kind: meadow, light forest, dense forest, swamp, (park, farmland, orchard, scrub, heath, beach, rocky ground ...), buildable or protected, fertility or wood yield, wetness, (wildlife, fire risk) |
 | **Ward, District, City** | polygons, nested | name, (population and statistics from the buildings inside) |
 
 Everything has an id, a name where it makes sense, and numbers that mean something in the game (a
