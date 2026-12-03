@@ -49,6 +49,8 @@ pub enum Role {
     MapArea,
     GridLine,
     GraphEdge,
+    /// The line that is dragged from a node to make an edge.
+    GraphDraft,
 }
 
 /// Red, green, blue, alpha.
@@ -114,5 +116,6 @@ pub fn color(role: Role) -> Color {
         Role::MapArea => rgb(18, 24, 36),
         Role::GridLine => rgb(34, 44, 62),
         Role::GraphEdge => rgb(150, 172, 206),
+        Role::GraphDraft => rgb(236, 226, 120),
     }
 }

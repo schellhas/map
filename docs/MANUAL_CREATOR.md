@@ -119,7 +119,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S2 | edit graph model (`creator/edit_graph.rs`) | done |
 | S3 | edit graph to world conversion (props to roads) | done |
 | S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | done |
-| S5 | mouse: add node, drag edge, toggle, double click removes | todo |
+| S5 | mouse: add node, drag edge, toggle, double click removes | done |
 | S6 | selection (click, shift) and edge properties panel | todo |
 | S7 | fields: selection, zone attribute, automatic filling, save | todo |
 
@@ -134,6 +134,15 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S5: mouse tools in `pages/manual.rs`. Left press on empty space adds a node (snapped if snap is on;
+  refused outside the map, or where a node is). Left press on a node starts a drag; letting go on
+  another node toggles the edge (`EditGraph::toggle_edge`, default props), on empty space does
+  nothing, on the same node counts as a click: a second click within 450 ms removes the node (Decision
+  1). A yellow draft line follows the mouse while dragging and points at a node that is near. The panel
+  shows the last message ("street added", "streets must not cross", ...). The map size row locks
+  once the graph is not empty. 11 tests. NOT yet: selection of nodes/edges, properties (S6).
+  Note: a single click on a node does nothing yet; in S6 it selects the node and opens its properties.
 
 - S4: `pages/manual.rs` (`ManualEditor`): graph view with its own drawing (map area, grid lines at the
   chosen size via `grid::draw_step`, edges as lines whose thickness follows the class, nodes as

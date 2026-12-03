@@ -1,12 +1,13 @@
 //! The manual map creator: the street network is built by hand, in a graph view (nodes and edges,
 //! not the look of the game). Spec, decisions and step list: `docs/MANUAL_CREATOR.md`.
 //!
-//! State of this file: S4 -- the view (grid, nodes, edges, camera) and the side panel with the grid
-//! settings. The mouse tools (add nodes, drag edges, select) come in S5 and S6, the fields and the
-//! automatic filling in S7.
+//! State of this file: S4 (the view: grid, nodes, edges, camera, side panel) and S5 (the mouse
+//! tools: a click on empty space adds a node, dragging from a node to another makes the edge or, if
+//! it is there, removes it, a double click on a node removes it). Selection and properties come in S6,
+//! the fields and the automatic filling in S7.
 
 use super::{preview_area, side_panel, Context, Dirty, Page, Transition};
-use crate::creator::edit_graph::{EdgeProps, EditGraph};
+use crate::creator::edit_graph::{EdgeProps, EditGraph, NodeId, Toggled};
 use crate::creator::grid::{self, DEFAULT_SIZE_INDEX, SIZES_M};
 use crate::draw::{DrawList, Item};
 use crate::form::{Control, Entry as FormEntry, Form, FormStyle, Outcome, Row};
@@ -15,6 +16,7 @@ use crate::geom::{Bounds, Point};
 use crate::theme::Role;
 use crate::view::View;
 use crate::world::RoadClass;
+use std::time::{Duration, Instant};
 
 /// The sizes of the map (width and height in metres, and the name), like in the Auto creator.
 const MAP_SIZES: [(f32, f32, &str); 3] = [(1000.0, 750.0, "Small 1 x 0.75 km"), (2000.0, 1500.0, "Medium 2 x 1.5 km"), (4000.0, 3000.0, "Large 4 x 3 km")];
@@ -23,6 +25,10 @@ const DEFAULT_MAP_SIZE: usize = 1;
 const FIT_FILL: f32 = 0.92;
 /// Half the side of the square that marks a node, in pixels.
 const NODE_RADIUS_PX: f32 = 4.0;
+/// A click this close (in pixels) to a node hits it.
+const NODE_PICK_PX: f32 = 9.0;
+/// Two clicks on the same node within this time are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(450);
 
 // The rows of the panel, counted over the rows (not the headings).
 const R_MAP_SIZE: usize = 0;
@@ -30,7 +36,8 @@ const R_GRID: usize = 1;
 const R_SNAP: usize = 2;
 const R_NODES: usize = 3;
 const R_EDGES: usize = 4;
-const R_BACK: usize = 5;
+const R_MESSAGE: usize = 5;
+const R_BACK: usize = 6;
 
 pub struct ManualEditor {
     graph: EditGraph,
@@ -43,6 +50,12 @@ pub struct ManualEditor {
     form: Form,
     /// Where the mouse was when the camera drag (middle button) started or last moved.
     panning_from: Option<Point>,
+    /// The node that the left button went down on: an edge is dragged from it.
+    dragging_from: Option<NodeId>,
+    /// The node that was clicked last, and when (for the double click).
+    last_click: Option<(NodeId, Instant)>,
+    /// What the last action did or why it was refused, shown in the panel.
+    message: String,
     dirty: Dirty,
 }
 
@@ -57,7 +70,7 @@ impl ManualEditor {
         let bounds = Bounds::new(0.0, 0.0, w, h);
         let mut view = View::fit(bounds, ctx.width_px, ctx.height_px);
         view.fit_in(bounds, preview_area(ctx), FIT_FILL);
-        let mut editor = Self { form: Self::form_for(ctx, map_size, DEFAULT_SIZE_INDEX, true), graph, map_size, bounds, view, grid_index: DEFAULT_SIZE_INDEX, snap: true, panning_from: None, dirty: Dirty::new() };
+        let mut editor = Self { form: Self::form_for(ctx, map_size, DEFAULT_SIZE_INDEX, true), graph, map_size, bounds, view, grid_index: DEFAULT_SIZE_INDEX, snap: true, panning_from: None, dragging_from: None, last_click: None, message: String::new(), dirty: Dirty::new() };
         editor.refresh();
         editor
     }
@@ -71,6 +84,7 @@ impl ManualEditor {
             FormEntry::Heading("Graph".into()),
             FormEntry::Row(Row::new("Nodes", Control::Info { text: String::new() })),
             FormEntry::Row(Row::new("Edges", Control::Info { text: String::new() })),
+            FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
             FormEntry::Row(Row::new("Back", Control::Button)),
         ];
         Form::new("Manual", entries, side_panel(ctx), FormStyle::PANEL)
@@ -80,6 +94,7 @@ impl ManualEditor {
     fn refresh(&mut self) {
         self.form.set_info(R_NODES, &self.graph.nodes().len().to_string());
         self.form.set_info(R_EDGES, &self.graph.edges().len().to_string());
+        self.form.set_info(R_MESSAGE, &self.message);
         self.form.set_enabled(R_MAP_SIZE, self.graph.is_empty());
         self.dirty.mark();
     }
@@ -121,6 +136,63 @@ impl ManualEditor {
         Transition::Stay
     }
 
+    // ---- the mouse tools ----
+
+    /// The place in the world for a point on the screen: on the grid if snap is on.
+    fn world_point(&self, screen: Point) -> Point {
+        let p = self.view.to_world(screen);
+        if self.snap { grid::snap(p, self.grid_size_m()) } else { p }
+    }
+
+    /// The node under a point on the screen, if one is.
+    fn node_under(&self, screen: Point) -> Option<NodeId> {
+        self.graph.node_at(self.view.to_world(screen), NODE_PICK_PX / self.view.scale)
+    }
+
+    fn say(&mut self, text: &str) {
+        self.message = text.to_string();
+        self.refresh();
+    }
+
+    /// A left click on empty space: a node there (if it is on the map and there is none yet).
+    fn add_node_at(&mut self, screen: Point) {
+        let at = self.world_point(screen);
+        if !self.bounds.contains(at) {
+            self.say("outside the map");
+            return;
+        }
+        match self.graph.add_node(at) {
+            Ok(_) => self.say("node added"),
+            Err(error) => self.say(&error.to_string()),
+        }
+    }
+
+    /// The left button was let go: after a drag from node A over node B the edge between them is
+    /// made, or removed if it is there; on the same node it was a click (a second one removes it).
+    fn finish_drag(&mut self, from: NodeId, screen: Point) {
+        match self.node_under(screen) {
+            Some(to) if to != from => match self.graph.toggle_edge(from, to, EdgeProps::default()) {
+                Ok(Toggled::Added(_)) => self.say("street added"),
+                Ok(Toggled::Removed(_)) => self.say("street removed"),
+                Err(error) => self.say(&error.to_string()),
+            },
+            Some(_) => self.click_node(from),
+            None => {}
+        }
+    }
+
+    /// A click on a node: the second quick click on the same node removes it.
+    fn click_node(&mut self, node: NodeId) {
+        let now = Instant::now();
+        if self.last_click.is_some_and(|(last, at)| last == node && now.duration_since(at) <= DOUBLE_CLICK) {
+            self.graph.remove_node(node);
+            self.last_click = None;
+            self.say("node removed");
+        } else {
+            self.last_click = Some((node, now));
+        }
+    }
+
     // ---- drawing (all in screen pixels) ----
 
     fn screen_line(&self, a: Point, b: Point, role: Role, width_px: f32) -> Item {
@@ -154,6 +226,13 @@ impl ManualEditor {
             RoadClass::Avenue => 3.0,
             RoadClass::Highway => 4.0,
         }
+    }
+
+    /// The line from the node that an edge is dragged from to the mouse.
+    fn draw_draft(&self, list: &mut DrawList, cursor: Point) {
+        let Some(from) = self.dragging_from.and_then(|id| self.graph.node(id)) else { return };
+        let to = self.node_under(cursor).and_then(|id| self.graph.node(id)).map_or(cursor, |n| self.view.to_screen(n.pos));
+        list.push(Item::Line { points: vec![self.view.to_screen(from.pos), to], role: Role::GraphDraft, width_px: 2.0, closed: false });
     }
 
     fn draw_graph(&self, list: &mut DrawList) {
@@ -198,8 +277,16 @@ impl Page for ManualEditor {
                 let outcome = self.form.press(ctx.cursor);
                 return self.outcome(ctx, outcome);
             }
-            (Button::Left, false) => self.form.release(),
-            _ => {}
+            (Button::Left, true) => match self.node_under(ctx.cursor) {
+                Some(node) => self.dragging_from = Some(node),
+                None => self.add_node_at(ctx.cursor),
+            },
+            (Button::Left, false) => {
+                self.form.release();
+                if let Some(from) = self.dragging_from.take() {
+                    self.finish_drag(from, ctx.cursor);
+                }
+            }
         }
         self.dirty.mark();
         Transition::Stay
@@ -241,6 +328,7 @@ impl Page for ManualEditor {
         let mut list = DrawList::new();
         self.draw_grid(&mut list);
         self.draw_graph(&mut list);
+        self.draw_draft(&mut list, ctx.cursor);
         list.push(Item::Fill { points: side_panel(ctx).to_polygon().points, role: Role::Panel });
         list.extend(self.form.draw());
         list
@@ -421,6 +509,163 @@ mod tests {
         ctx.height_px = 1080.0;
         editor.resize(&ctx);
         check(&editor, &ctx);
+    }
+
+    // ---- the mouse tools ----
+
+    /// Presses and lets go of the left button at a point of the world.
+    fn click_world(editor: &mut ManualEditor, ctx: &mut Context, at: Point) {
+        ctx.cursor = editor.view.to_screen(at);
+        editor.button(ctx, Button::Left, true, false);
+        editor.button(ctx, Button::Left, false, false);
+    }
+
+    fn drag_world(editor: &mut ManualEditor, ctx: &mut Context, from: Point, to: Point) {
+        ctx.cursor = editor.view.to_screen(from);
+        editor.button(ctx, Button::Left, true, false);
+        ctx.cursor = editor.view.to_screen(to);
+        editor.cursor_moved(ctx);
+        editor.button(ctx, Button::Left, false, false);
+    }
+
+    #[test]
+    fn a_click_on_empty_space_adds_a_node_on_the_grid() {
+        let mut ctx = context();
+        let mut editor = ManualEditor::new(&ctx);
+        click_world(&mut editor, &mut ctx, Point::new(105.0, 98.0));
+        assert_eq!(editor.graph.nodes().len(), 1);
+        assert_eq!(editor.graph.nodes()[0].pos, Point::new(100.0, 100.0), "snapped to the 20 m grid");
+        assert_eq!(count(&editor.draw(&ctx), Role::Node), 1);
+        assert!(texts(&editor.draw(&ctx)).contains(&"node added".to_string()));
+        assert!(texts(&editor.draw(&ctx)).contains(&"1".to_string()), "the count in the panel");
+    }
+
+    #[test]
+    fn without_snap_the_node_is_where_the_click_was() {
+        let mut ctx = context();
+        let mut editor = ManualEditor::new(&ctx);
+        editor.snap = false;
+        click_world(&mut editor, &mut ctx, Point::new(105.5, 98.25));
+        let p = editor.graph.nodes()[0].pos;
+        assert!(p.distance(Point::new(105.5, 98.25)) < 0.05, "{p:?}");
+    }
+
+    #[test]
+    fn the_grid_size_decides_where_nodes_snap_to() {
+        let mut ctx = context();
+        let mut editor = ManualEditor::new(&ctx);
+        editor.grid_index = SIZES_M.iter().position(|&s| s == 100).unwrap();
+        click_world(&mut editor, &mut ctx, Point::new(240.0, 160.0));
+        assert_eq!(editor.graph.nodes()[0].pos, Point::new(200.0, 200.0));
+    }
+
+    #[test]
+    fn nothing_is_added_outside_the_map_or_on_a_node_or_in_the_panel() {
+        let mut ctx = context();
+        let mut editor = ManualEditor::new(&ctx);
+        click_world(&mut editor, &mut ctx, Point::new(1000.0, -40.0));
+        assert!(editor.graph.nodes().is_empty() && texts(&editor.draw(&ctx)).contains(&"outside the map".to_string()));
+        click_world(&mut editor, &mut ctx, Point::new(100.0, 100.0));
+        click_world(&mut editor, &mut ctx, Point::new(300.0, 100.0));
+        assert_eq!(editor.graph.nodes().len(), 2);
+        ctx.cursor = Point::new(100.0, 700.0);
+        editor.button(&ctx, Button::Left, true, false);
+        editor.button(&ctx, Button::Left, false, false);
+        assert_eq!(editor.graph.nodes().len(), 2, "a click in the panel is no click on the map");
+    }
+
+    /// An editor with three nodes in a row: (100,100) (300,100) (500,100), and one below.
+    fn editor_with_nodes(ctx: &mut Context) -> ManualEditor {
+        let mut editor = ManualEditor::new(ctx);
+        for p in [(100.0, 100.0), (300.0, 100.0), (500.0, 100.0), (300.0, 300.0)] {
+            click_world(&mut editor, ctx, Point::new(p.0, p.1));
+        }
+        editor
+    }
+
+    #[test]
+    fn dragging_from_a_node_to_another_makes_a_street_and_again_removes_it() {
+        let mut ctx = context();
+        let mut editor = editor_with_nodes(&mut ctx);
+        drag_world(&mut editor, &mut ctx, Point::new(100.0, 100.0), Point::new(300.0, 100.0));
+        assert_eq!(editor.graph.edges().len(), 1);
+        assert!(texts(&editor.draw(&ctx)).contains(&"street added".to_string()));
+        assert_eq!(editor.graph.edges()[0].props, EdgeProps::default());
+        // The same pair, the other way round: removed.
+        drag_world(&mut editor, &mut ctx, Point::new(300.0, 100.0), Point::new(100.0, 100.0));
+        assert!(editor.graph.edges().is_empty());
+        assert!(texts(&editor.draw(&ctx)).contains(&"street removed".to_string()));
+    }
+
+    #[test]
+    fn a_drag_to_empty_space_or_back_to_the_same_node_makes_no_street() {
+        let mut ctx = context();
+        let mut editor = editor_with_nodes(&mut ctx);
+        drag_world(&mut editor, &mut ctx, Point::new(100.0, 100.0), Point::new(200.0, 500.0));
+        assert!(editor.graph.edges().is_empty() && editor.graph.nodes().len() == 4, "no street and no new node");
+    }
+
+    #[test]
+    fn a_street_that_would_cross_or_run_through_a_node_is_refused_with_a_message() {
+        let mut ctx = context();
+        let mut editor = editor_with_nodes(&mut ctx);
+        drag_world(&mut editor, &mut ctx, Point::new(100.0, 100.0), Point::new(500.0, 100.0));
+        assert!(editor.graph.edges().is_empty());
+        assert!(texts(&editor.draw(&ctx)).iter().any(|t| t.contains("through a node")), "{:?}", texts(&editor.draw(&ctx)));
+        click_world(&mut editor, &mut ctx, Point::new(100.0, 300.0));
+        click_world(&mut editor, &mut ctx, Point::new(500.0, 300.0));
+        drag_world(&mut editor, &mut ctx, Point::new(100.0, 100.0), Point::new(500.0, 300.0));
+        drag_world(&mut editor, &mut ctx, Point::new(500.0, 100.0), Point::new(100.0, 300.0));
+        assert_eq!(editor.graph.edges().len(), 1, "the second diagonal would cross the first");
+        assert!(texts(&editor.draw(&ctx)).iter().any(|t| t.contains("must not cross")));
+    }
+
+    #[test]
+    fn a_line_follows_the_mouse_while_an_edge_is_dragged_and_ends_on_a_node_that_is_near() {
+        let mut ctx = context();
+        let mut editor = editor_with_nodes(&mut ctx);
+        ctx.cursor = editor.view.to_screen(Point::new(100.0, 100.0));
+        editor.button(&ctx, Button::Left, true, false);
+        ctx.cursor = editor.view.to_screen(Point::new(250.0, 200.0));
+        let draft = |editor: &ManualEditor, ctx: &Context| editor.draw(ctx).into_iter().find_map(|i| if let Item::Line { points, role: Role::GraphDraft, .. } = i { Some(points) } else { None });
+        let line = draft(&editor, &ctx).expect("a draft line");
+        assert_eq!(line[1], ctx.cursor);
+        let on_node = editor.view.to_screen(Point::new(300.0, 100.0));
+        ctx.cursor = Point::new(on_node.x + 3.0, on_node.y + 2.0);
+        let line = draft(&editor, &ctx).unwrap();
+        assert_eq!(line[1], editor.view.to_screen(Point::new(300.0, 100.0)), "it points at the node");
+        editor.button(&ctx, Button::Left, false, false);
+        assert!(draft(&editor, &ctx).is_none(), "gone after the button is let go");
+    }
+
+    #[test]
+    fn a_double_click_on_a_node_removes_it_with_its_streets_and_a_slow_one_does_not() {
+        let mut ctx = context();
+        let mut editor = editor_with_nodes(&mut ctx);
+        drag_world(&mut editor, &mut ctx, Point::new(100.0, 100.0), Point::new(300.0, 100.0));
+        drag_world(&mut editor, &mut ctx, Point::new(300.0, 100.0), Point::new(300.0, 300.0));
+        assert_eq!(editor.graph.edges().len(), 2);
+        click_world(&mut editor, &mut ctx, Point::new(300.0, 100.0));
+        assert_eq!(editor.graph.nodes().len(), 4, "one click does not remove");
+        // The last click was long ago.
+        if let Some((node, _)) = editor.last_click {
+            editor.last_click = Instant::now().checked_sub(DOUBLE_CLICK * 2).map(|t| (node, t));
+        }
+        click_world(&mut editor, &mut ctx, Point::new(300.0, 100.0));
+        assert_eq!(editor.graph.nodes().len(), 4, "too slow for a double click");
+        click_world(&mut editor, &mut ctx, Point::new(300.0, 100.0));
+        assert_eq!(editor.graph.nodes().len(), 3);
+        assert!(editor.graph.edges().is_empty(), "its streets went with it");
+        assert!(texts(&editor.draw(&ctx)).contains(&"node removed".to_string()));
+    }
+
+    #[test]
+    fn the_map_size_is_locked_as_soon_as_a_node_is_placed() {
+        let mut ctx = context();
+        let mut editor = ManualEditor::new(&ctx);
+        assert!(editor.form.row(R_MAP_SIZE).enabled);
+        click_world(&mut editor, &mut ctx, Point::new(100.0, 100.0));
+        assert!(!editor.form.row(R_MAP_SIZE).enabled);
     }
 
     #[test]
