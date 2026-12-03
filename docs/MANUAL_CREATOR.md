@@ -112,7 +112,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 |---|---|---|
 | S0 | commit and push everything done before; this design file | done |
 | S1 | grid sizes and snapping (`creator/grid.rs`) | done |
-| S2 | edit graph model (`creator/edit_graph.rs`) | todo |
+| S2 | edit graph model (`creator/edit_graph.rs`) | done |
 | S3 | edit graph to world conversion (props to roads) | todo |
 | S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | todo |
 | S5 | mouse: add node, drag edge, toggle, double click removes | todo |
@@ -130,6 +130,12 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S2: `creator/edit_graph.rs`: `EditGraph` with `add_node` (refuses nodes closer than 0.5 m, the error
+  names the existing one), `remove_node` (takes its edges along), `add_edge` / `toggle_edge` (refuses
+  loops, double edges, crossings, running through a node, overlapping an edge), `remove_edge`,
+  `node_at` / `edge_at` (hit tests with a tolerance), `change_props` (several edges at once),
+  `EdgeProps` {class, lanes 1..=8, one_way}. Ids are never reused. 11 tests.
 
 - S1: `creator/grid.rs`: `SIZES_M` (the 20 sizes), `snap`, `draw_step` (which grid lines to draw at a
   zoom: a power of two times the size, never closer than 8 px), `lines`. Default size 20 m.
