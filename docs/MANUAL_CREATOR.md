@@ -121,7 +121,9 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | done |
 | S5 | mouse: add node, drag edge, toggle, double click removes | done |
 | S6 | selection (click, shift) and edge properties panel | done |
-| S7 | fields: selection, zone attribute, automatic filling, save | todo |
+| S7a | fields found from the graph (`creator/blocks.rs`) | done |
+| S7b | zone per field in the automatic filling (`fill.rs` overrides) | todo |
+| S7c | fields stage in the manual editor: select (click, Shift), set zone, density / wealth, fill, save | todo |
 
 ## How to continue (for a later session)
 
@@ -134,6 +136,11 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S7a: `creator/blocks.rs`: `blocks(&EditGraph)` finds the closed fields (faces of the planar graph, via
+  `generate::graph`), `Block {ring, centroid, area}`, `block_at(blocks, point)` (smallest field that
+  contains it). A field has no stable id: it is found again by its centroid after the graph changed
+  (S7b uses that for the zone choices).
 
 - S6: selection in `pages/manual.rs`. A click on a node or a street selects it; Shift adds / takes out;
   a click on empty space lets go (and adds a node). Selected things are red and bigger. The panel has a
