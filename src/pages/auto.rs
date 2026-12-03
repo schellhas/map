@@ -14,9 +14,6 @@ use crate::geom::Bounds;
 use crate::theme::Role;
 use crate::world::World;
 
-/// The width of the panel on the left, in pixels (less on a narrow screen).
-const PANEL_WIDTH_PX: f32 = 480.0;
-const PANEL_MAX_SHARE: f32 = 0.5;
 /// Half the side of the square that marks a junction, in pixels.
 const NODE_RADIUS_PX: f32 = 3.0;
 
@@ -132,12 +129,11 @@ impl AutoEditor {
     // ---- the map ----
 
     fn panel(ctx: &Context) -> Bounds {
-        Bounds::new(0.0, 0.0, PANEL_WIDTH_PX.min(ctx.width_px * PANEL_MAX_SHARE), ctx.height_px)
+        super::side_panel(ctx)
     }
 
     fn preview(ctx: &Context) -> Bounds {
-        let panel = Self::panel(ctx);
-        Bounds::new(panel.max.x, 0.0, ctx.width_px - panel.max.x, ctx.height_px)
+        super::preview_area(ctx)
     }
 
     fn world(&self) -> &World {

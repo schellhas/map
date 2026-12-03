@@ -33,6 +33,21 @@ pub struct Context {
     pub fps: u32,
 }
 
+/// The width of a side panel (settings of an editor) in pixels, at most this share of the screen.
+const PANEL_WIDTH_PX: f32 = 480.0;
+const PANEL_MAX_SHARE: f32 = 0.5;
+
+/// The panel on the left of an editor page.
+pub(crate) fn side_panel(ctx: &Context) -> crate::geom::Bounds {
+    crate::geom::Bounds::new(0.0, 0.0, PANEL_WIDTH_PX.min(ctx.width_px * PANEL_MAX_SHARE), ctx.height_px)
+}
+
+/// The rest of the screen, where the map of an editor is shown.
+pub(crate) fn preview_area(ctx: &Context) -> crate::geom::Bounds {
+    let panel = side_panel(ctx);
+    crate::geom::Bounds::new(panel.max.x, 0.0, ctx.width_px - panel.max.x, ctx.height_px)
+}
+
 /// What a page asks the shell to do.
 pub enum Transition {
     Stay,

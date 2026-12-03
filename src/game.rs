@@ -112,14 +112,7 @@ impl Game {
     /// Zooms and moves so that the whole map is seen in `region` of the screen.
     pub fn fit_to(&mut self, region: Bounds) {
         let bounds = self.world.bounds;
-        let scale = (region.width() / bounds.width()).min(region.height() / bounds.height()) * FIT_FILL;
-        let screen_middle = Point::new(self.view.width_px / 2.0, self.view.height_px / 2.0);
-        self.view.scale = scale;
-        // The middle of the map is to lie in the middle of the region.
-        self.view.center = Point::new(
-            bounds.center().x + (screen_middle.x - region.center().x) / scale,
-            bounds.center().y + (screen_middle.y - region.center().y) / scale,
-        );
+        self.view.fit_in(bounds, region, FIT_FILL);
         self.dirty = true;
     }
 

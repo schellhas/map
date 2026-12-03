@@ -135,6 +135,10 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 
 ## Log
 
+- S4a (preparation for S4): `View::fit_in(bounds, region, fill)` (the camera fits a map into a part of the
+  screen; `Game::fit_to` uses it), and `pages::side_panel` / `pages::preview_area` (the layout that
+  the Auto editor had, shared now with the manual editor).
+
 - S3: `creator/fill.rs`: `network_from_graph`, `build_manual(graph, bounds, fill, seed)` (streets with the
   chosen class / lanes / one-way, then the usual areas and automatic filling). `RoadClass::
   width_with_lanes` (class width plus one lane's width per extra lane). The map has a fixed size

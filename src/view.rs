@@ -71,6 +71,17 @@ impl View {
         self.keep_in_limits();
     }
 
+    /// Zooms and moves so that all of `bounds` is seen in `region` of the screen (filling `fill`, a
+    /// share of 0 to 1, of it), with the middle of the map in the middle of the region. The centre
+    /// of the view may then lie anywhere: the limits are the map, which the centre is kept in.
+    pub fn fit_in(&mut self, bounds: Bounds, region: Bounds, fill: f32) {
+        let scale = ((region.width() / bounds.width()).min(region.height() / bounds.height()) * fill).clamp(MIN_SCALE, MAX_SCALE);
+        let screen_middle = Point::new(self.width_px / 2.0, self.height_px / 2.0);
+        self.scale = scale;
+        self.limits = bounds;
+        self.center = Point::new(bounds.center().x + (screen_middle.x - region.center().x) / scale, bounds.center().y + (screen_middle.y - region.center().y) / scale);
+    }
+
     fn keep_in_limits(&mut self) {
         self.center.x = self.center.x.clamp(self.limits.min.x, self.limits.max.x);
         self.center.y = self.center.y.clamp(self.limits.min.y, self.limits.max.y);
@@ -175,6 +186,19 @@ mod tests {
         assert_eq!(v.center, Point::new(4000.0, 0.0));
         v.zoom_at(Point::new(0.0, 0.0), 2.0);
         assert!(v.limits.contains(v.center));
+    }
+
+    #[test]
+    fn a_map_is_fitted_into_a_part_of_the_screen() {
+        let mut v = view();
+        let region = Bounds::new(300.0, 0.0, 500.0, 600.0);
+        let map = Bounds::new(0.0, 0.0, 1000.0, 500.0);
+        v.fit_in(map, region, 0.9);
+        let (a, b) = (v.to_screen(map.min), v.to_screen(map.max));
+        assert!(a.x >= region.min.x && b.x <= region.max.x && a.y >= 0.0 && b.y <= 600.0);
+        assert!(((a.x + b.x) / 2.0 - region.center().x).abs() < 0.01 && ((a.y + b.y) / 2.0 - region.center().y).abs() < 0.01);
+        assert!(((b.x - a.x) / region.width() - 0.9).abs() < 0.01, "it is as wide as asked for");
+        assert_eq!(v.limits, map);
     }
 
     #[test]
