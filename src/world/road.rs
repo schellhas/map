@@ -34,6 +34,12 @@ impl RoadClass {
         }
     }
 
+    /// Width in metres with `lanes` lanes: the width of the class, more or less one lane's width
+    /// for every lane more or less than the class has (never narrower than a single lane).
+    pub fn width_with_lanes(self, lanes: u8) -> f32 {
+        (self.width_m() + (f32::from(lanes) - f32::from(self.lanes())) * LANE_WIDTH_M).max(LANE_WIDTH_M)
+    }
+
     /// Width of the divider between the two directions (a barrier on a motorway).
     pub fn median_m(self) -> f32 {
         match self {
@@ -87,6 +93,16 @@ mod tests {
         assert_eq!(class.lanes(), 8);
         assert!(class.median_m() > 0.0);
         assert!(class.width_m() >= f32::from(class.lanes()) * LANE_WIDTH_M + class.median_m());
+    }
+
+    #[test]
+    fn more_lanes_make_a_road_wider_and_the_class_default_stays_as_it_is() {
+        for class in [RoadClass::Alley, RoadClass::Street, RoadClass::Avenue, RoadClass::Highway] {
+            assert_eq!(class.width_with_lanes(class.lanes()), class.width_m());
+            assert!(class.width_with_lanes(class.lanes() + 2) > class.width_with_lanes(class.lanes()));
+        }
+        assert_eq!(RoadClass::Street.width_with_lanes(4), 15.0);
+        assert_eq!(RoadClass::Alley.width_with_lanes(0), LANE_WIDTH_M, "never narrower than one lane");
     }
 
     #[test]

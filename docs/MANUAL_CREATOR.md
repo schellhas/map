@@ -76,6 +76,10 @@ instead of a second one being made.
 dots, edges as lines (thicker for bigger roads, dashed for one-way arrows later), selection in red. It
 has its own camera (`view::View`: pan with the middle mouse button or right drag, zoom with the wheel).
 
+**Decision 7: the map has a fixed size**, chosen when the editor opens (Small 1 x 0.75 km, Medium
+2 x 1.5 km, Large 4 x 3 km, like Auto). The ward layout and the plain tile that rectangle; nodes outside
+it are refused.
+
 **Edge properties (basics)**
 - `class`: Alley / Street / Avenue / Highway (decides width, speed, look in the game);
 - `lanes`: 1 to 8 (both directions together; 1 = a single lane);
@@ -113,7 +117,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S0 | commit and push everything done before; this design file | done |
 | S1 | grid sizes and snapping (`creator/grid.rs`) | done |
 | S2 | edit graph model (`creator/edit_graph.rs`) | done |
-| S3 | edit graph to world conversion (props to roads) | todo |
+| S3 | edit graph to world conversion (props to roads) | done |
 | S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | todo |
 | S5 | mouse: add node, drag edge, toggle, double click removes | todo |
 | S6 | selection (click, shift) and edge properties panel | todo |
@@ -130,6 +134,11 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S3: `creator/fill.rs`: `network_from_graph`, `build_manual(graph, bounds, fill, seed)` (streets with the
+  chosen class / lanes / one-way, then the usual areas and automatic filling). `RoadClass::
+  width_with_lanes` (class width plus one lane's width per extra lane). The map has a fixed size
+  (`bounds`) chosen at the start (Decision 7: nodes outside it are refused; default Medium 2 x 1.5 km).
 
 - S2: `creator/edit_graph.rs`: `EditGraph` with `add_node` (refuses nodes closer than 0.5 m, the error
   names the existing one), `remove_node` (takes its edges along), `add_edge` / `toggle_edge` (refuses

@@ -2,6 +2,7 @@
 //! (the automatic filling) the buildings in the blocks between the streets, from a few settings:
 //! how much of each zone there should be, how dense it is built and how well off the place is.
 
+use super::edit_graph::{EdgeProps, EditGraph};
 use super::mix::Mix;
 use super::network::Network;
 use crate::generate::districts::tile;
@@ -144,11 +145,41 @@ pub fn build_world(network: &Network, fill: Option<&FillParams>, seed: u64) -> W
 }
 
 pub fn build(network: &Network, fill: Option<&FillParams>, seed: u64) -> Built {
+    build_with(network, None, fill, seed)
+}
+
+/// A network from the graph that the player built by hand, and the properties of its edges in the
+/// order of the network's edges. Nodes are numbered in the order of the graph's nodes.
+pub fn network_from_graph(graph: &EditGraph, bounds: Bounds) -> (Network, Vec<EdgeProps>) {
+    let index = |id| graph.nodes().iter().position(|n| n.id == id).expect("an edge joins nodes that are there");
+    let edges: Vec<(usize, usize)> = graph.edges().iter().map(|e| (index(e.a), index(e.b))).collect();
+    let props = graph.edges().iter().map(|e| e.props).collect();
+    (Network { bounds, nodes: graph.nodes().iter().map(|n| n.pos).collect(), edges, spacing_m: 0.0 }, props)
+}
+
+/// The world of a graph that the player built by hand: the streets as asked for (class, lanes,
+/// one-way), the areas, and with `fill` the buildings in the blocks.
+pub fn build_manual(graph: &EditGraph, bounds: Bounds, fill: Option<&FillParams>, seed: u64) -> Built {
+    let (network, props) = network_from_graph(graph, bounds);
+    build_with(&network, Some(&props), fill, seed)
+}
+
+/// `props` are the properties of the edges, if the player chose them; otherwise the classes follow
+/// from the shape of the network.
+fn build_with(network: &Network, props: Option<&[EdgeProps]>, fill: Option<&FillParams>, seed: u64) -> Built {
     let mut g = Generator::new(seed);
     let b = network.bounds;
     let mut world = World::new(Bounds::new(b.min.x, b.min.y, b.width(), b.height()));
-    let graph = street_graph(&mut g, network);
+    let graph = street_graph(&mut g, network, props);
     add_roads(&mut g, &mut world, &graph);
+    if let Some(props) = props {
+        // The roads are in the order of the edges.
+        for (road, p) in world.roads.iter_mut().zip(props) {
+            road.lanes = p.lanes;
+            road.width_m = p.class.width_with_lanes(p.lanes);
+            road.one_way = p.one_way;
+        }
+    }
     let plain = Green { id: g.ids.issue(), kind: GreenKind::Plain, outline: b.to_polygon(), buildable: true, fertility: 0.6, wetness: 0.4 };
     world.greens.push(plain);
 
@@ -169,7 +200,7 @@ pub fn build(network: &Network, fill: Option<&FillParams>, seed: u64) -> Built {
 }
 
 /// The network as a graph of streets with a class and a name, ready for `add_roads`.
-fn street_graph(g: &mut Generator, network: &Network) -> Graph {
+fn street_graph(g: &mut Generator, network: &Network, props: Option<&[EdgeProps]>) -> Graph {
     let degrees = network.degrees();
     let length = |&(a, b): &(usize, usize)| network.nodes[a].distance(network.nodes[b]);
     let mut lengths: Vec<f32> = network.edges.iter().map(length).collect();
@@ -179,7 +210,9 @@ fn street_graph(g: &mut Generator, network: &Network) -> Graph {
     let mut chain_name: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
     let mut edges = Vec::new();
     for (i, &(a, b)) in network.edges.iter().enumerate() {
-        let class = if degrees[a] == 1 || degrees[b] == 1 {
+        let class = if let Some(props) = props {
+            props[i].class
+        } else if degrees[a] == 1 || degrees[b] == 1 {
             RoadClass::Alley
         } else if degrees[a] >= 3 && degrees[b] >= 3 && length(&(a, b)) >= avenue_from {
             RoadClass::Avenue
@@ -189,7 +222,7 @@ fn street_graph(g: &mut Generator, network: &Network) -> Graph {
         // A street that runs on keeps its name; the name is made when its first piece comes by.
         let name = chain_name
             .entry(names[i])
-            .or_insert_with(|| if class == RoadClass::Avenue { g.names.avenue() } else { g.names.street() })
+            .or_insert_with(|| if class >= RoadClass::Avenue { g.names.avenue() } else { g.names.street() })
             .clone();
         edges.push(Edge { a, b, points: vec![network.nodes[a], network.nodes[b]], class, name });
     }
@@ -416,6 +449,76 @@ mod tests {
 
     fn params(zones: &[u32], density: u32, wealth: u32) -> FillParams {
         FillParams { zones: Mix::new(zones), density, wealth }
+    }
+
+    // ---- graphs built by hand ----
+
+    /// A 400 m square of four streets with a diagonal, on a 600 m map.
+    fn drawn() -> (EditGraph, Bounds) {
+        use crate::creator::edit_graph::EditGraph;
+        let mut g = EditGraph::new();
+        let ids: Vec<_> = [(100.0, 100.0), (500.0, 100.0), (500.0, 500.0), (100.0, 500.0)].iter().map(|&(x, y)| g.add_node(Point::new(x, y)).unwrap()).collect();
+        for i in 0..4 {
+            g.add_edge(ids[i], ids[(i + 1) % 4], EdgeProps::default()).unwrap();
+        }
+        (g, Bounds::new(0.0, 0.0, 600.0, 600.0))
+    }
+
+    #[test]
+    fn a_hand_built_graph_gives_one_road_per_edge_with_the_chosen_properties() {
+        let (mut g, bounds) = drawn();
+        let first = g.edges()[0].id;
+        g.change_props(&[first], |p| EdgeProps { class: RoadClass::Avenue, one_way: true, ..p }.with_lanes(6));
+        let w = build_manual(&g, bounds, None, 1).world;
+        assert_eq!(w.roads.len(), 4);
+        let r = &w.roads[0];
+        assert_eq!((r.class, r.lanes, r.one_way), (RoadClass::Avenue, 6, true));
+        assert_eq!(r.width_m, RoadClass::Avenue.width_with_lanes(6));
+        assert_eq!(r.path, [Point::new(100.0, 100.0), Point::new(500.0, 100.0)]);
+        assert!(w.roads[1..].iter().all(|r| r.class == RoadClass::Street && r.lanes == 2 && !r.one_way && r.width_m == RoadClass::Street.width_m()));
+        assert_eq!(w.junctions.len(), 0, "corners have two roads: no junction");
+        assert_eq!(w.bounds, bounds);
+    }
+
+    #[test]
+    fn a_block_made_by_hand_is_filled_automatically() {
+        let (g, bounds) = drawn();
+        let bare = build_manual(&g, bounds, None, 2).world;
+        let full = build_manual(&g, bounds, Some(&FillParams { density: 80, ..FillParams::default() }), 2).world;
+        assert!(bare.buildings.is_empty() && full.buildings.len() > 10, "{} buildings", full.buildings.len());
+        assert_eq!(bare.roads, full.roads);
+        assert!(full.buildings.iter().all(|b| {
+            let c = b.footprint.center;
+            c.x > 100.0 && c.x < 500.0 && c.y > 100.0 && c.y < 500.0
+        }), "inside the square");
+        assert_eq!(build_manual(&g, bounds, Some(&FillParams::default()), 2).world, build_manual(&g, bounds, Some(&FillParams::default()), 2).world);
+    }
+
+    #[test]
+    fn an_empty_graph_is_an_empty_world_with_its_areas() {
+        let w = build_manual(&EditGraph::new(), Bounds::new(0.0, 0.0, 500.0, 500.0), Some(&FillParams::default()), 3).world;
+        assert!(w.roads.is_empty() && w.buildings.is_empty() && w.cities.len() == 1);
+    }
+
+    #[test]
+    fn a_street_that_runs_on_over_a_node_keeps_its_name_in_a_hand_built_graph() {
+        use crate::creator::edit_graph::EditGraph;
+        let mut g = EditGraph::new();
+        let ids: Vec<_> = [(0.0, 0.0), (100.0, 0.0), (200.0, 0.0), (100.0, 100.0)].iter().map(|&(x, y)| g.add_node(Point::new(x, y)).unwrap()).collect();
+        g.add_edge(ids[0], ids[1], EdgeProps::default()).unwrap();
+        g.add_edge(ids[1], ids[2], EdgeProps::default()).unwrap();
+        g.add_edge(ids[1], ids[3], EdgeProps::default()).unwrap();
+        let w = build_manual(&g, Bounds::new(-10.0, -10.0, 300.0, 300.0), None, 4).world;
+        assert_eq!(w.roads[0].name, w.roads[1].name);
+        assert_ne!(w.roads[0].name, w.roads[2].name);
+        assert_eq!(w.junctions.len(), 1, "the T has three roads");
+    }
+
+    #[test]
+    fn the_world_of_a_hand_built_graph_survives_saving() {
+        let (g, bounds) = drawn();
+        let w = build_manual(&g, bounds, Some(&FillParams::default()), 5).world;
+        assert_eq!(crate::world::format::read(&crate::world::format::write(&w)).expect("readable"), w);
     }
 
     #[test]
