@@ -3,13 +3,14 @@
 //! in the way of water, rail or a motorway.
 
 use super::shapes::{contains, inset, inset_by_cutting, min_rect, nearest_on_path, signed_area, split_by_line};
-use super::zoning::Character;
-use crate::geom::{Point, Polygon, Rect};
+use super::zoning::Style;
+use crate::geom::{Bounds, Point, Polygon, Rect};
 use crate::rng::Rng;
-use crate::world::{Building, Id, Lake, Rail, Road, RoadClass, World};
+use crate::world::{Building, Id, Lake, Rail, Road, World};
+use std::collections::HashMap;
 
 /// Space between the edge of a street and the first lot, for the pavement.
-const PAVEMENT_M: f32 = 2.0;
+const PAVEMENT_M: f32 = 2.5;
 /// Blocks smaller than this are not built on.
 const MIN_BLOCK_M2: f32 = 250.0;
 /// Lots smaller than this are dropped.
@@ -30,29 +31,58 @@ const FIT_SHRINK: f32 = 0.88;
 /// Distance buildings keep from water, rails and motorways, beyond the edge.
 const OBSTACLE_MARGIN_M: f32 = 3.0;
 
-/// What buildings must keep away from.
+/// What buildings must keep away from: water, rails, motorways and every street (a dead end that
+/// reaches into a block is not part of the block's outline).
 pub struct Obstacles {
     lakes: Vec<Polygon>,
-    /// Lines with the half width of what runs along them: rivers, rails and motorways.
+    /// Lines with the half width of what runs along them.
     lines: Vec<(Vec<Point>, f32)>,
+    /// Which lines have a segment near a cell of the map, to find the near ones quickly.
+    index: HashMap<(i32, i32), Vec<usize>>,
 }
+
+/// Size of a cell of the index, in metres.
+const CELL_M: f32 = 64.0;
 
 impl Obstacles {
     pub fn new(world: &World) -> Self {
         let mut lines: Vec<(Vec<Point>, f32)> = Vec::new();
         lines.extend(world.rivers.iter().map(|r| (r.path.clone(), r.width_m / 2.0)));
         lines.extend(world.rails.iter().map(|r: &Rail| (r.path.clone(), r.bed_width_m() / 2.0)));
-        lines.extend(world.roads.iter().filter(|r: &&Road| r.class == RoadClass::Highway).map(|r| (r.path.clone(), r.width_m / 2.0)));
-        Self { lakes: world.lakes.iter().map(|l: &Lake| l.outline.clone()).collect(), lines }
+        lines.extend(world.roads.iter().map(|r: &Road| (r.path.clone(), r.width_m / 2.0)));
+        let mut index: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        for (i, (path, half)) in lines.iter().enumerate() {
+            let reach = half + OBSTACLE_MARGIN_M;
+            for segment in path.windows(2) {
+                let b = Bounds::enclosing(segment).inset(-reach);
+                for x in cell(b.min.x)..=cell(b.max.x) {
+                    for y in cell(b.min.y)..=cell(b.max.y) {
+                        let list = index.entry((x, y)).or_default();
+                        if list.last() != Some(&i) {
+                            list.push(i);
+                        }
+                    }
+                }
+            }
+        }
+        Self { lakes: world.lakes.iter().map(|l: &Lake| l.outline.clone()).collect(), lines, index }
     }
 
     pub fn blocks(&self, p: Point) -> bool {
-        self.lakes.iter().any(|l| l.contains(p)) || self.lines.iter().any(|(path, half)| nearest_on_path(path, p).is_some_and(|(_, d)| d < half + OBSTACLE_MARGIN_M))
+        let near_line = self
+            .index
+            .get(&(cell(p.x), cell(p.y)))
+            .is_some_and(|ids| ids.iter().any(|&i| nearest_on_path(&self.lines[i].0, p).is_some_and(|(_, d)| d < self.lines[i].1 + OBSTACLE_MARGIN_M)));
+        near_line || self.lakes.iter().any(|l| l.contains(p))
     }
 
     fn blocks_rect(&self, rect: &Rect) -> bool {
         self.blocks(rect.center) || rect.corners().iter().any(|&c| self.blocks(c))
     }
+}
+
+fn cell(v: f32) -> i32 {
+    (v / CELL_M).floor() as i32
 }
 
 /// Points closer together than this on a block's outline are one.
@@ -61,7 +91,7 @@ const MERGE_M: f32 = 6.0;
 const STRAIGHT_M: f32 = 0.4;
 /// If a block is too narrow for its full margins, a little less is tried (shares of the margin;
 /// never less than the street itself needs).
-const MARGIN_SHARES: [f32; 2] = [1.0, 0.85];
+const MARGIN_SHARES: [f32; 2] = [1.0, 0.9];
 
 /// The block shrunk by its streets and the pavement; `None` if nothing usable is left.
 pub fn usable_area(ring: &[Point], half_widths: &[f32]) -> Option<Vec<Point>> {
@@ -155,14 +185,14 @@ pub fn footprint(lot: &[Point], cover: f32) -> Option<Rect> {
 
 /// What to build in a block: the lots and their buildings, in the order of the lots.
 pub struct Block<'a> {
-    pub character: &'a Character,
+    pub style: &'a Style<'a>,
     /// The ward at a point: every building belongs to the ward it stands in.
     pub ward_of: &'a dyn Fn(Point) -> Id,
 }
 
 /// The buildings of one block (ids are issued by `issue`).
 pub fn buildings(block: &Block, usable: Vec<Point>, obstacles: &Obstacles, rng: &mut Rng, mut issue: impl FnMut() -> Id) -> Vec<Building> {
-    let c = block.character;
+    let c = block.style;
     let target = c.plot_m.0 * c.plot_m.1 * rng.range(0.7, 1.4);
     let border = Polygon::new(usable.clone());
     let mut out = Vec::new();
@@ -189,7 +219,8 @@ pub fn buildings(block: &Block, usable: Vec<Point>, obstacles: &Obstacles, rng: 
             usage,
             capacity,
             age_years: age.0 + rng.below(usize::from(age.1 - age.0) + 1) as u16,
-            condition: rng.range(0.5, 1.0),
+            condition: rng.range(c.condition.0, c.condition.1),
+            quality: rng.range(c.quality.0, c.quality.1),
         });
     }
     out
@@ -212,7 +243,8 @@ mod tests {
     #[test]
     fn a_block_shrinks_by_its_streets_and_the_pavement() {
         let inner = usable_area(&rect_poly(100.0, 100.0), &[4.0; 4]).unwrap();
-        assert!((area(&inner) - 88.0 * 88.0).abs() < 1.0);
+        let side = 100.0 - 2.0 * (4.0 + PAVEMENT_M);
+        assert!((area(&inner) - side * side).abs() < 1.0);
         assert!(usable_area(&rect_poly(10.0, 10.0), &[4.0; 4]).is_none(), "nothing is left of a tiny block");
         assert!(usable_area(&rect_poly(30.0, 30.0), &[0.0; 4]).is_some_and(|a| area(&a) < 900.0));
     }
@@ -230,7 +262,8 @@ mod tests {
             }
         }
         let inner = usable_area(&ring, &widths).expect("usable");
-        assert!((area(&inner) - 88.0 * 88.0).abs() < 2.0);
+        let side = 100.0 - 2.0 * (4.0 + PAVEMENT_M);
+        assert!((area(&inner) - side * side).abs() < 2.0);
         assert!(inner.len() <= 8, "the straight points are gone: {}", inner.len());
     }
 
@@ -291,7 +324,8 @@ mod tests {
     fn a_block_gets_buildings_that_belong_to_its_ward_and_stand_on_it() {
         let character = super::super::zoning::character(DistrictKind::Housing);
         let ward_of = |_: Point| Id(9);
-        let block = Block { character, ward_of: &ward_of };
+        let style = character.style();
+        let block = Block { style: &style, ward_of: &ward_of };
         let usable = rect_poly(160.0, 80.0);
         let mut next = 0;
         let made = buildings(&block, usable.clone(), &Obstacles::new(&World::default()), &mut Rng::new(2), || {
@@ -315,7 +349,8 @@ mod tests {
     fn the_middle_of_a_huge_block_stays_open() {
         let character = super::super::zoning::character(DistrictKind::Housing);
         let ward_of = |_: Point| Id(1);
-        let block = Block { character, ward_of: &ward_of };
+        let style = character.style();
+        let block = Block { style: &style, ward_of: &ward_of };
         let usable = rect_poly(600.0, 600.0);
         let mut next = 0;
         let made = buildings(&block, usable, &Obstacles::new(&World::default()), &mut Rng::new(4), || {

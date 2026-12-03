@@ -13,15 +13,11 @@ const FPS_PADDING_PX: f32 = 6.0;
 /// The height of the frame rate counter; the panel starts below it.
 pub const FPS_HEIGHT_PX: f32 = 7.0 * TEXT_SCALE as f32 + 2.0 * FPS_PADDING_PX;
 
-/// The frame rate in the top right corner: bright green on a dark plate so it reads on any map.
+/// The frame rate in the top right corner: bright green text, nothing behind it. It is one item.
 pub fn fps_counter(fps: u32, screen_width_px: f32) -> DrawList {
-    let text = format!("fps: {fps:>3}");
+    let text = format!("fps: {fps}");
     let width = font::text_width(&text, TEXT_SCALE) as f32;
-    let plate = Bounds::new(screen_width_px - width - 2.0 * FPS_PADDING_PX, 0.0, width + 2.0 * FPS_PADDING_PX, FPS_HEIGHT_PX);
-    vec![
-        Item::Fill { points: rectangle(plate), role: Role::Panel },
-        Item::Text { pos: Point::new(plate.min.x + FPS_PADDING_PX, FPS_PADDING_PX), text, role: Role::Fps, scale: TEXT_SCALE },
-    ]
+    vec![Item::Text { pos: Point::new(screen_width_px - width - FPS_PADDING_PX, FPS_PADDING_PX), text, role: Role::Fps, scale: TEXT_SCALE }]
 }
 
 /// A panel on the right edge of the screen, `top_px` from the top, with one line of text per entry.
@@ -78,16 +74,25 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_rate_is_green_monospaced_and_in_the_top_right_corner() {
+    fn the_frame_rate_is_green_text_without_a_background_in_the_top_right_corner() {
         let list = fps_counter(60, 1000.0);
-        let Item::Text { text, role, pos, .. } = &list[1] else { panic!("no text") };
-        assert_eq!((text.as_str(), *role), ("fps:  60", Role::Fps));
+        assert_eq!(list.len(), 1, "just the text, no plate");
+        let Item::Text { text, role, pos, .. } = &list[0] else { panic!("no text") };
+        assert_eq!((text.as_str(), *role), ("fps: 60", Role::Fps));
         assert_eq!(crate::theme::color(Role::Fps), crate::theme::Color(0, 255, 0, 255));
-        assert!(pos.x + font::text_width(text, TEXT_SCALE) as f32 <= 1000.0);
-        let Item::Fill { points, .. } = &list[0] else { panic!("no plate") };
-        assert_eq!(points[1].x, 1000.0);
-        assert_eq!(fps_counter(5, 1000.0)[1], Item::Text { pos: *pos, text: "fps:   5".to_string(), role: Role::Fps, scale: TEXT_SCALE });
-        assert_eq!(fps_counter(144, 1000.0).len(), 2);
+        assert!(pos.y >= 0.0 && pos.x + font::text_width(text, TEXT_SCALE) as f32 <= 1000.0);
+    }
+
+    #[test]
+    fn there_is_a_single_space_after_the_colon_and_the_right_edge_stays_put() {
+        let edge = |fps| {
+            let list = fps_counter(fps, 1000.0);
+            let Item::Text { text, pos, .. } = &list[0] else { panic!("no text") };
+            assert!(text.starts_with("fps: ") && !text.starts_with("fps:  "), "{text:?}");
+            pos.x + font::text_width(text, TEXT_SCALE) as f32
+        };
+        assert_eq!(edge(5), edge(144));
+        assert_eq!(fps_counter(5, 1000.0).iter().filter_map(|i| if let Item::Text { text, .. } = i { Some(text.as_str()) } else { None }).next(), Some("fps: 5"));
     }
 
     #[test]

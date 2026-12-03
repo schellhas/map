@@ -41,6 +41,9 @@ pub struct Building {
     pub age_years: u16,
     /// 0 (ruin) to 1 (like new).
     pub condition: f32,
+    /// How well off the place is, 0 (shabby, cheap) to 1 (posh, expensive): the prices of shops
+    /// and rents follow it.
+    pub quality: f32,
 }
 
 impl Building {

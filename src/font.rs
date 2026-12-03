@@ -2,8 +2,9 @@
 
 pub const GLYPH_WIDTH: usize = 5;
 pub const GLYPH_HEIGHT: usize = 7;
-/// Distance from one glyph to the next, in font pixels (the glyph plus one blank column).
-const ADVANCE: usize = GLYPH_WIDTH + 1;
+/// Distance from one glyph to the next, in font pixels (the glyph plus one blank column). The
+/// other font uses the same grid, so that text takes the same room in either font.
+pub const ADVANCE: usize = GLYPH_WIDTH + 1;
 
 /// Seven rows per glyph, top to bottom; in each row bit 4 is the leftmost pixel.
 /// The glyphs run from the space (32) to the tilde (126).

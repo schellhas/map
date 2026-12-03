@@ -112,6 +112,68 @@ The point of the game is to act on what is on the map, so selection is the base 
   (towards the cursor). Names appear by zoom level: cities far out, districts closer, wards and
   streets close, building details closest.
 
+### The menus and the maps (as implemented)
+
+Main menu: **Singleplayer**, **Multiplayer** (not yet), **Sandbox**, **Map Creator**, **Settings**, **Quit**.
+Singleplayer and Sandbox let you pick a map to play: a *new random world* (from the seed) or one of
+your own maps. Every screen is a page in `src/pages`; the shell keeps a stack of them (Escape goes
+back one page).
+
+Your maps live in `~/.local/share/oberbefehlshaber/maps` (or under `$XDG_DATA_HOME`), one text file
+per map (`src/world/format.rs`). **Map Creator > My maps** lists them and lets you play, rename and
+delete them (deleting asks first). Names may hold letters, digits, spaces and `- _ . ( )`.
+
+### The map creator
+
+Three ways to make a map: **Manual** (by hand), **Auto** (by settings) and **Hybrid** (automatic and
+then by hand). Auto is built; Manual and Hybrid show "Coming soon", and so does *Edit* of a saved map
+(that is the hybrid creator's job).
+
+**Auto** has two steps, with the settings on the left and the map on the right (zoom with the wheel,
+drag to move, click a street to select it):
+
+1. *Network*: the streets as a graph, nodes are junctions and edges are streets.
+   - **Map size** and **density** (junctions per km2).
+   - **Roads per junction**: how many percent of the junctions have 1, 2, 3, 4, 5 or 6+ roads. The
+     six sliders always add up to 100 %: moving one moves the others in proportion.
+   - **Right angles**: how many percent of the junctions with two to four roads have a right angle
+     between two of their streets.
+   - The panel shows what the network is really like (junctions, right angles, roads) next to what
+     was asked for: very high shares of right angles reach a limit of the geometry (about 80 %).
+   - Method: Poisson-disk points, Delaunay edges (they never cross), the shortest connection of all
+     points, edges added until the junctions have their roads, then junctions are moved so that the
+     wanted share has a right angle (`src/creator/network.rs`).
+2. *Buildings*: the blocks between the streets are filled automatically.
+   - **Zones**: Living, Commercial, Office, Industry, Services, Culture, as shares that add up to
+     100 % of the area (clusters of wards, balanced to the shares).
+   - **Density** from very scarce (open country) to super dense (the tightest city), and **Wealth**
+     from run down to posh: one setting each; it decides condition, age, parks and the `quality` of
+     the buildings (what shops cost).
+   - *New fill* makes another arrangement; *< Network* goes back to the streets.
+
+*Save map* asks for a name (the next free one is suggested). The streets are the same with and
+without the buildings, so you can go back and forth.
+
+### Settings (as implemented)
+
+Main menu > Settings, in two sections. Every change takes effect at once. Escape (or Back) returns;
+while a list is open, Escape closes it first. The settings are kept in a small text file,
+`~/.config/oberbefehlshaber/settings.txt` (or under `$XDG_CONFIG_HOME`).
+
+| Section | Setting | Control | Values |
+|---|---|---|---|
+| General | Font | drop-down list | Pixel (built in, 5 x 7), DejaVu Sans Mono (vector font in `assets/fonts`, with its licence) |
+| Video | Fullscreen | switch | on (borderless, desktop resolution) / off |
+| Video | Resolution | drop-down list | window size 1024 x 640 ... 2560 x 1440; dimmed in full screen |
+| Video | FPS limit | slider | 30 to 360 in steps of 10; dimmed while unlimited |
+| Video | Unlimited FPS | switch | on / off (the slider keeps its number) |
+| Video | Show FPS | switch | on / off |
+
+Mouse: click a switch or a list, click an option, click or drag on a slider. Keyboard: Up/Down
+move between rows (dimmed rows are skipped), Left/Right change a switch, a slider or a list,
+Enter opens a list or flips a switch. Both fonts use the same character grid, so text takes the
+same room in either of them.
+
 ### Controls (as implemented)
 
 | Input | Does |

@@ -116,6 +116,7 @@ pub fn write(world: &World) -> String {
             num(b.capacity),
             num(b.age_years),
             num(b.condition),
+            num(b.quality),
         ]);
     }
     for r in &world.roads {
@@ -259,6 +260,7 @@ fn read_object(world: &mut World, kind: &str, f: &mut Fields) -> Result<(), Form
             capacity: f.number()?,
             age_years: f.number()?,
             condition: f.number()?,
+            quality: f.number()?,
         }),
         "road" => world.roads.push(Road {
             id: f.id()?,

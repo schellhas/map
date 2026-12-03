@@ -8,7 +8,7 @@ use crate::info;
 use crate::select::{self, Selection};
 use crate::ui;
 use crate::view::View;
-use crate::world::World;
+use crate::world::{AreaLevel, World};
 
 /// How far the mouse may move between press and release and still be a click.
 const CLICK_SLOP_PX: f32 = 4.0;
@@ -17,6 +17,8 @@ const PICK_TOLERANCE_PX: f32 = 4.0;
 /// The map zooms by this factor per wheel notch.
 const ZOOM_PER_NOTCH: f32 = 1.2;
 const MAX_SEARCH_RESULTS: usize = 8;
+/// A map fitted into a region fills this share of it.
+const FIT_FILL: f32 = 0.95;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -29,6 +31,10 @@ pub enum Key {
     Enter,
     Escape,
     Backspace,
+    Up,
+    Down,
+    Left,
+    Right,
 }
 
 /// A mouse button that is held down.
@@ -48,6 +54,10 @@ pub struct Game {
     /// The text typed so far while the search box is open.
     search: Option<String>,
     fps: u32,
+    show_fps: bool,
+    /// Pick things of the smallest kind (streets, buildings) at every zoom, for editors.
+    fine_picking: bool,
+    show_labels: bool,
     dirty: bool,
 }
 
@@ -62,6 +72,9 @@ impl Game {
             drag: None,
             search: None,
             fps: 0,
+            show_fps: true,
+            fine_picking: false,
+            show_labels: true,
             dirty: true,
         }
     }
@@ -69,6 +82,49 @@ impl Game {
     /// The frame rate to show. It does not ask for a new picture (it shows with the next one).
     pub fn set_fps(&mut self, fps: u32) {
         self.fps = fps;
+    }
+
+    /// Whether the frame rate counter is drawn.
+    pub fn set_show_fps(&mut self, show: bool) {
+        self.show_fps = show;
+        self.dirty = true;
+    }
+
+    /// Whether the names of areas are written on the map.
+    pub fn set_show_labels(&mut self, show: bool) {
+        self.show_labels = show;
+        self.dirty = true;
+    }
+
+    /// Whether the smallest things can be picked at every zoom.
+    pub fn set_fine_picking(&mut self, on: bool) {
+        self.fine_picking = on;
+    }
+
+    /// Replaces the world (nothing is selected afterwards) and shows all of it in `region` of the screen.
+    pub fn replace_world(&mut self, world: World, region: Bounds) {
+        self.view.limits = world.bounds;
+        self.world = world;
+        self.selection.clear();
+        self.fit_to(region);
+    }
+
+    /// Zooms and moves so that the whole map is seen in `region` of the screen.
+    pub fn fit_to(&mut self, region: Bounds) {
+        let bounds = self.world.bounds;
+        let scale = (region.width() / bounds.width()).min(region.height() / bounds.height()) * FIT_FILL;
+        let screen_middle = Point::new(self.view.width_px / 2.0, self.view.height_px / 2.0);
+        self.view.scale = scale;
+        // The middle of the map is to lie in the middle of the region.
+        self.view.center = Point::new(
+            bounds.center().x + (screen_middle.x - region.center().x) / scale,
+            bounds.center().y + (screen_middle.y - region.center().y) / scale,
+        );
+        self.dirty = true;
+    }
+
+    pub fn show_fps(&self) -> bool {
+        self.show_fps
     }
 
     pub fn world(&self) -> &World {
@@ -157,11 +213,15 @@ impl Game {
     pub fn draw(&self) -> DrawList {
         let mut list = draw::draw_world(&self.world, &self.view);
         list.extend(draw::draw_selection(&self.world, &self.view, &self.selection));
-        list.extend(draw::draw_labels(&self.world, &self.view));
+        if self.show_labels {
+            list.extend(draw::draw_labels(&self.world, &self.view));
+        }
         if let Some(drag) = self.drag.as_ref().filter(|d| d.button == Button::Left && d.shift) {
             list.extend(ui::selection_box(drag.start, self.cursor));
         }
-        list.extend(ui::fps_counter(self.fps, self.view.width_px));
+        if self.show_fps {
+            list.extend(ui::fps_counter(self.fps, self.view.width_px));
+        }
         list.extend(ui::panel(&self.panel_lines(), self.view.width_px, ui::FPS_HEIGHT_PX));
         list
     }
@@ -170,7 +230,7 @@ impl Game {
         if drag.button != Button::Left {
             return;
         }
-        let level = self.view.area_level();
+        let level = if self.fine_picking { AreaLevel::Ward } else { self.view.area_level() };
         let moved = drag.start.distance(self.cursor) > CLICK_SLOP_PX;
         if moved && drag.shift {
             let area = Bounds::enclosing(&[drag.start_world, self.view.to_world(self.cursor)]);
@@ -251,6 +311,40 @@ mod tests {
         g.button(Button::Left, true, shift);
         g.cursor_moved(to);
         g.button(Button::Left, false, shift);
+    }
+
+    #[test]
+    fn the_names_on_the_map_can_be_switched_off() {
+        let mut g = game();
+        g.show(Bounds::enclosing(&g.world.wards[0].outline.points));
+        let labels = |g: &Game| g.draw().iter().filter(|i| i.role() == crate::theme::Role::Label).count();
+        assert!(labels(&g) > 0);
+        g.set_show_labels(false);
+        assert_eq!(labels(&g), 0);
+    }
+
+    #[test]
+    fn a_world_can_be_replaced_and_is_fitted_into_a_part_of_the_screen() {
+        let mut g = game();
+        let region = Bounds::new(400.0, 0.0, 880.0, 800.0);
+        let other = crate::generate::generate(9);
+        g.replace_world(other.clone(), region);
+        assert_eq!(g.world(), &other);
+        assert!(g.selection().is_empty());
+        let (a, b) = (g.view().to_screen(other.bounds.min), g.view().to_screen(other.bounds.max));
+        assert!(a.x >= region.min.x - 1.0 && b.x <= region.max.x + 1.0 && a.y >= -1.0 && b.y <= 801.0);
+        assert!(((a.x + b.x) / 2.0 - region.center().x).abs() < 1.0, "centred in the region");
+    }
+
+    #[test]
+    fn the_frame_rate_counter_can_be_switched_off() {
+        let mut g = game();
+        g.set_fps(60);
+        let has_fps = |g: &Game| g.draw().iter().any(|i| matches!(i, Item::Text { text, .. } if text.starts_with("fps:")));
+        assert!(has_fps(&g));
+        g.set_show_fps(false);
+        assert!(!has_fps(&g));
+        assert!(g.take_dirty());
     }
 
     #[test]

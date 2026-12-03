@@ -18,6 +18,41 @@ pub struct Character {
     pub uses: &'static [(Usage, u32)],
 }
 
+/// What to build, with the numbers that decide it. A district kind has a `Character`, and the map
+/// creator makes its own style from its settings.
+pub struct Style<'a> {
+    /// Share of the plots that get a building.
+    pub occupancy: f32,
+    pub floors: (u8, u8),
+    /// Typical plot size in metres: along the street and into the block.
+    pub plot_m: (f32, f32),
+    /// How much of its plot a building covers, from the least to the most.
+    pub cover: (f32, f32),
+    pub age_years: (u16, u16),
+    /// Chance that a block becomes a park instead of being built on.
+    pub park_chance: f32,
+    pub uses: &'a [(Usage, u32)],
+    /// The range of the condition (0 ruined to 1 new) and of the quality (0 shabby to 1 posh).
+    pub condition: (f32, f32),
+    pub quality: (f32, f32),
+}
+
+impl Character {
+    pub fn style(&self) -> Style<'_> {
+        Style {
+            occupancy: self.occupancy,
+            floors: self.floors,
+            plot_m: self.plot_m,
+            cover: self.cover,
+            age_years: self.age_years,
+            park_chance: self.park_chance,
+            uses: self.uses,
+            condition: (0.5, 1.0),
+            quality: (0.3, 0.8),
+        }
+    }
+}
+
 pub fn character(kind: DistrictKind) -> &'static Character {
     match kind {
         DistrictKind::Centre => &CENTRE,

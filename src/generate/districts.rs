@@ -97,6 +97,13 @@ fn scatter_in(rng: &mut Rng, outline: &[Point], count: usize, spacing: f32) -> V
     points
 }
 
+/// The outline cut into `count` cells: the Voronoi cells of random points that keep `spacing`
+/// apart (fewer cells if they do not fit).
+pub(crate) fn tile(rng: &mut Rng, outline: &[Point], count: usize, spacing: f32) -> Vec<Vec<Point>> {
+    let seeds = scatter_in(rng, outline, count, spacing);
+    voronoi(outline, &seeds).into_iter().filter(|c| c.len() >= 3).collect()
+}
+
 /// The Voronoi cell of every seed, cut to `outline`.
 pub fn voronoi(outline: &[Point], seeds: &[Point]) -> Vec<Vec<Point>> {
     seeds

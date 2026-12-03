@@ -110,10 +110,10 @@ struct PlaceDistrict {
 impl Places {
     /// The kind of district and the ward at a point: where it lies, or else the nearest ward.
     fn locate(&self, p: Point) -> Option<(DistrictKind, Id)> {
-        if let Some(d) = self.districts.iter().find(|d| contains(&d.outline, p)) {
-            if let Some((id, _)) = d.wards.iter().find(|(_, w)| contains(w, p)) {
-                return Some((d.kind, *id));
-            }
+        if let Some(d) = self.districts.iter().find(|d| contains(&d.outline, p))
+            && let Some((id, _)) = d.wards.iter().find(|(_, w)| contains(w, p))
+        {
+            return Some((d.kind, *id));
         }
         let distance = |outline: &[Point]| Polygon::new(outline.to_vec()).centroid().distance(p);
         self.districts
@@ -152,7 +152,7 @@ fn add_areas(g: &mut Generator, world: &mut World, plan: Plan) -> Places {
 }
 
 /// Every edge of the graph is a road, and every node where three or more meet is a junction.
-fn add_roads(g: &mut Generator, world: &mut World, graph: &Graph) {
+pub(crate) fn add_roads(g: &mut Generator, world: &mut World, graph: &Graph) {
     let mut at_node: Vec<Vec<Id>> = vec![Vec::new(); graph.nodes.len()];
     for edge in &graph.edges {
         let road = g.road(edge.name.clone(), edge.class, edge.points.clone());
@@ -179,6 +179,7 @@ fn add_blocks(g: &mut Generator, world: &mut World, graph: &Graph, places: &Plac
         let center = Polygon::new(usable.clone()).centroid();
         let Some((kind, _)) = places.locate(center) else { continue };
         let c = character(kind);
+        let style = c.style();
         if g.rng.chance(c.park_chance) && !obstacles.blocks(center) {
             let id = g.ids.issue();
             let kind = GreenKind::Park;
@@ -186,7 +187,7 @@ fn add_blocks(g: &mut Generator, world: &mut World, graph: &Graph, places: &Plac
             continue;
         }
         let ids = &mut g.ids;
-        let built = lots::buildings(&Block { character: c, ward_of: &|p| places.locate(p).map_or(Id(0), |(_, ward)| ward) }, usable, &obstacles, &mut g.rng, || ids.issue());
+        let built = lots::buildings(&Block { style: &style, ward_of: &|p| places.locate(p).map_or(Id(0), |(_, ward)| ward) }, usable, &obstacles, &mut g.rng, || ids.issue());
         world.buildings.extend(built);
     }
 }

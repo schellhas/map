@@ -3,4 +3,5 @@
 
 pub mod png;
 pub mod raster;
+mod ttf;
 pub mod window;

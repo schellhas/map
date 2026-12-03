@@ -35,6 +35,16 @@ pub enum Role {
     PanelText,
     /// The frame rate counter.
     Fps,
+    /// The name of the game, and the buttons of the menus (one is highlighted).
+    Title,
+    Button,
+    ButtonActive,
+    /// Parts of the controls: the field behind a value, the knob of a slider and dimmed text.
+    Track,
+    Handle,
+    TextDim,
+    /// A junction of the street network in the map creator.
+    Node,
 }
 
 /// Red, green, blue, alpha.
@@ -90,5 +100,12 @@ pub fn color(role: Role) -> Color {
         Role::Panel => Color(20, 24, 32, 235),
         Role::PanelText => rgb(240, 240, 245),
         Role::Fps => rgb(0, 255, 0),
+        Role::Title => rgb(236, 226, 200),
+        Role::Button => rgb(30, 36, 48),
+        Role::ButtonActive => rgb(64, 84, 118),
+        Role::Track => rgb(46, 56, 76),
+        Role::Handle => rgb(226, 232, 245),
+        Role::TextDim => rgb(124, 132, 148),
+        Role::Node => rgb(236, 150, 36),
     }
 }

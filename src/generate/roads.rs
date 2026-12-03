@@ -4,7 +4,7 @@ use crate::world::{Road, RoadClass, Surface};
 
 impl Generator {
     /// A road whose numbers follow its class, with a little variation in surface and condition.
-    pub(super) fn road(&mut self, name: String, class: RoadClass, path: Vec<Point>) -> Road {
+    pub(crate) fn road(&mut self, name: String, class: RoadClass, path: Vec<Point>) -> Road {
         let surface = match class {
             RoadClass::Alley => Surface::Cobble,
             RoadClass::Street if self.rng.chance(0.3) => Surface::Cobble,

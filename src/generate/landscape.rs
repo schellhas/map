@@ -110,6 +110,7 @@ pub fn add_river(g: &mut Generator, world: &mut World, coast: &Coast, site: &Sit
 /// Plain everywhere, with forests, farmland, scrub, swamp and rock scattered over it, but not on
 /// cities, the sea or the lake. The delta of the river is swamp.
 pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, site: &Site, avoid: &[Disc]) {
+    let around = Surroundings { coast, site, avoid };
     let mut patches: Vec<(GreenKind, Polygon)> = Vec::new();
     let mouth = world.rivers.first().and_then(|r| r.path.last().copied());
     if let Some(mouth) = mouth {
@@ -122,7 +123,7 @@ pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, site: &Si
             let distance = disc.radius + g.rng.range(250.0, 650.0);
             let center = Point::new(disc.center.x + distance * angle.cos(), disc.center.y + distance * angle.sin());
             let radius = g.rng.range(170.0, 300.0);
-            place(g, coast, site, avoid, &mut patches, GreenKind::Farmland, center, radius);
+            place(g, &around, &mut patches, Patch { kind: GreenKind::Farmland, center, radius });
         }
     }
     let mut tries = 0;
@@ -139,7 +140,7 @@ pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, site: &Si
         ]);
         let radius = g.rng.range(110.0, 330.0);
         let center = Point::new(g.rng.range(radius, MAP_WIDTH_M - radius), g.rng.range(radius, MAP_HEIGHT_M - radius));
-        place(g, coast, site, avoid, &mut patches, kind, center, radius);
+        place(g, &around, &mut patches, Patch { kind, center, radius });
     }
 
     // The plain first, then the big patches, so smaller ones are drawn on top.
@@ -152,7 +153,23 @@ pub fn add_greens(g: &mut Generator, world: &mut World, coast: &Coast, site: &Si
 }
 
 /// Adds the patch if it is on dry land and clear of all cities.
-fn place(g: &mut Generator, coast: &Coast, site: &Site, avoid: &[Disc], patches: &mut Vec<(GreenKind, Polygon)>, kind: GreenKind, center: Point, radius: f32) {
+/// A patch of land cover that may be placed.
+struct Patch {
+    kind: GreenKind,
+    center: Point,
+    radius: f32,
+}
+
+/// What a patch has to keep clear of.
+struct Surroundings<'a> {
+    coast: &'a Coast,
+    site: &'a Site,
+    avoid: &'a [Disc],
+}
+
+fn place(g: &mut Generator, around: &Surroundings, patches: &mut Vec<(GreenKind, Polygon)>, patch: Patch) {
+    let Patch { kind, center, radius } = patch;
+    let (coast, site, avoid) = (around.coast, around.site, around.avoid);
     // The ragged edge may reach out further than the radius.
     let reach = radius * (1.0 + BLOB_WOBBLE);
     let in_bounds = center.x - reach >= 0.0 && center.x + reach <= MAP_WIDTH_M && center.y - reach >= 0.0;

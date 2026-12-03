@@ -182,6 +182,18 @@ fn split_line(line: &Line, cuts: &[(usize, Point)], graph: &mut Graph, index: &m
     }
 }
 
+impl Graph {
+    /// How many edges meet at every node.
+    fn degrees(&self) -> Vec<usize> {
+        let mut degree = vec![0; self.nodes.len()];
+        for e in &self.edges {
+            degree[e.a] += 1;
+            degree[e.b] += 1;
+        }
+        degree
+    }
+}
+
 fn length(points: &[Point]) -> f32 {
     points.windows(2).map(|w| w[0].distance(w[1])).sum()
 }
@@ -189,11 +201,7 @@ fn length(points: &[Point]) -> f32 {
 /// Removes short dead ends (and the ones that follow once they are gone).
 fn prune_dead_ends(graph: &mut Graph) {
     loop {
-        let mut degree = vec![0usize; graph.nodes.len()];
-        for e in &graph.edges {
-            degree[e.a] += 1;
-            degree[e.b] += 1;
-        }
+        let degree = graph.degrees();
         let before = graph.edges.len();
         graph.edges.retain(|e| !((degree[e.a] == 1 || degree[e.b] == 1) && length(&e.points) < MIN_DEAD_END_M));
         if graph.edges.len() == before {
@@ -203,26 +211,16 @@ fn prune_dead_ends(graph: &mut Graph) {
 }
 
 impl Graph {
-    /// How many edges meet at every node.
-    pub fn degrees(&self) -> Vec<usize> {
-        let mut degree = vec![0; self.nodes.len()];
-        for e in &self.edges {
-            degree[e.a] += 1;
-            degree[e.b] += 1;
-        }
-        degree
-    }
-
     /// The blocks between the streets: every closed face of the graph. `half_width` is the half
     /// width of the street of a class.
     pub fn faces(&self, half_width: impl Fn(RoadClass) -> f32) -> Vec<Face> {
         // Directed half edges: 2e goes a to b, 2e+1 goes b to a.
         let direction = |h: usize| -> (f32, f32) {
             let e = &self.edges[h / 2];
-            let (p, q) = if h % 2 == 0 { (e.points[0], e.points[1]) } else { (e.points[e.points.len() - 1], e.points[e.points.len() - 2]) };
+            let (p, q) = if h.is_multiple_of(2) { (e.points[0], e.points[1]) } else { (e.points[e.points.len() - 1], e.points[e.points.len() - 2]) };
             (q.x - p.x, q.y - p.y)
         };
-        let origin = |h: usize| if h % 2 == 0 { self.edges[h / 2].a } else { self.edges[h / 2].b };
+        let origin = |h: usize| if h.is_multiple_of(2) { self.edges[h / 2].a } else { self.edges[h / 2].b };
         // Half edges leaving every node, in turning order.
         let mut around: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
         for h in 0..self.edges.len() * 2 {
@@ -252,7 +250,7 @@ impl Graph {
             while !used[h] {
                 used[h] = true;
                 let e = &self.edges[h / 2];
-                let points: Vec<Point> = if h % 2 == 0 { e.points.clone() } else { e.points.iter().rev().copied().collect() };
+                let points: Vec<Point> = if h.is_multiple_of(2) { e.points.clone() } else { e.points.iter().rev().copied().collect() };
                 for p in &points[..points.len() - 1] {
                     ring.push(*p);
                     widths.push(half_width(e.class));

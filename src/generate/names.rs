@@ -29,9 +29,6 @@ const AVENUE_PREFIXES: &[&str] = &[
 ];
 const AVENUE_SUFFIXES: &[&str] = &["Avenue", "Boulevard"];
 
-/// Streets that belong to one ward are named after it, with one of these endings.
-pub const MINOR_STREET_SUFFIXES: [&str; 8] = ["Street", "Lane", "Mews", "Way", "Path", "Rise", "Terrace", "Passage"];
-
 pub const RIVER_NAME: &str = "Silverrun";
 pub const SEA_NAME: &str = "Grey Sea";
 pub const LAKE_NAME: &str = "Mirror Lake";

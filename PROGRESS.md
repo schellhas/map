@@ -23,11 +23,30 @@ State at the end of the last session. Everything below is committed and pushed; 
 
 ## Next (in this order)
 
-1. `cargo clippy --all-targets` (not run after the generator rewrite; expect a few warnings, e.g.
-   `too_many_arguments` in `landscape::place`, unused `Graph::degrees` and `MINOR_STREET_SUFFIXES`).
+1. ~~clippy~~ (clean).
 2. Look at several seeds with `--screenshot` and fix flaws step by step (known: some blocks stay
    empty, motorway may touch the lake, no bridges drawn over the river, no street names on the map).
 3. README: describe the new generator in "The starting world" (still mentions rings and spokes and a town).
-4. Menu: Continue / Settings / Quit; settings: fullscreen toggle, resolution, fps limiter with
-   "unlimited", stored in a small text settings file.
+4. ~~Main menu~~ done (`src/menu.rs`, `src/shell.rs`): "Oberbefehlshaber" with Singleplayer, Multiplayer,
+   Sandbox, Map Creator, Settings, Quit. Singleplayer and Sandbox both start the generated world for
+   now; Multiplayer, Map Creator and Settings show a "Coming soon" page. Settings done too
+   (`src/settings.rs`, `src/form.rs` = switch / drop-down / slider widgets, `src/pacing.rs`,
+   `src/list.rs`, `src/backend/ttf.rs`): font (pixel / DejaVu Sans Mono) and resolution as
+   drop-downs, fps limit as a slider with an Unlimited switch, fullscreen and show fps as switches;
+   saved to a text file. Not checked in a real
+   window yet (only headless screenshots and tests). Next: the map editor.
 5. Later: bridges, ramps for the motorway, one-way streets, crosswalks and signals.
+
+## Map creator
+
+Built and tested: `src/creator/` (`mix` sliders that add up to 100, `points`, `delaunay`, `network` =
+the graph randomizer, `fill` = streets / districts / wards / automatic buildings with zone mix,
+density and wealth, `store` = save / load / list / rename / delete), the page architecture
+(`src/pages/`: main menu, settings, map picker, my maps, map actions, name dialog, confirm, notice,
+creator menu, the auto editor with preview and street selection, "coming soon") and the shell as a
+stack of pages. `Building` has a `quality` field (shabby to posh).
+
+Next: the **Manual** and **Hybrid** creators (they exist as menu entries and say "Coming soon"; Edit
+of a saved map goes to Hybrid). Ideas: curved streets and a "curviness" setting, water and land cover
+in the creator, edge editing (class, delete) by the click that already selects a street, node
+dragging, undo, a bigger font for the preview panel, scrolling lists instead of pages.

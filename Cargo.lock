@@ -617,6 +617,7 @@ dependencies = [
 name = "light"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "softbuffer",
  "tiny-skia 0.12.0",
  "winit",

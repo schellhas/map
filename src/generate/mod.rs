@@ -3,21 +3,23 @@
 //! The map has a sea in the south and a river that winds down to it through a big city. A smaller
 //! town lies in the north east. Rail and motorways link them, and everything else is open land.
 
-mod city;
-mod districts;
+pub(crate) mod city;
+pub(crate) mod districts;
 mod field;
-mod graph;
+pub(crate) mod graph;
 mod landscape;
-mod lots;
-mod names;
+pub(crate) mod lots;
+pub(crate) mod names;
 mod network;
-mod noise;
+pub(crate) mod noise;
 mod region;
 mod roads;
-mod shapes;
+pub(crate) mod shapes;
+#[cfg(test)]
+pub(crate) use shapes::convex_hull;
 mod site;
 mod streamlines;
-mod zoning;
+pub(crate) mod zoning;
 
 use landscape::{Coast, Disc};
 use names::Names;
@@ -35,15 +37,15 @@ pub const MAP_HEIGHT_M: f32 = 3000.0;
 const CITY_MARGIN_M: f32 = 60.0;
 
 /// The state shared by all generation steps.
-struct Generator {
-    rng: Rng,
-    noise: Noise,
-    ids: IdGen,
-    names: Names,
+pub(crate) struct Generator {
+    pub(crate) rng: Rng,
+    pub(crate) noise: Noise,
+    pub(crate) ids: IdGen,
+    pub(crate) names: Names,
 }
 
 impl Generator {
-    fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         let mut rng = Rng::new(seed);
         let noise = Noise::new(rng.next_u64() as u32);
         let names = Names::new(&mut rng);

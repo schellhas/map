@@ -69,11 +69,10 @@ fn around_lake(route: Vec<Point>, site: &Site) -> Vec<Point> {
     let mut out = vec![route[0]];
     for pair in route.windows(2) {
         // The point of the stretch nearest to the lake; if too near, go round via a point pushed out.
-        if let Some((q, d)) = nearest_on_path(pair, lake) {
-            if d < keep {
-                let away = lake.lerp(q, keep / d.max(1.0));
-                out.push(away);
-            }
+        if let Some((q, d)) = nearest_on_path(pair, lake)
+            && d < keep
+        {
+            out.push(lake.lerp(q, keep / d.max(1.0)));
         }
         out.push(pair[1]);
     }

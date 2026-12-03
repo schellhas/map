@@ -3,7 +3,9 @@
 
 use crate::draw::{DrawList, Item};
 use crate::font;
+use super::ttf::MonoFont;
 use crate::geom::Point;
+use crate::settings::FontChoice;
 use crate::theme::{self, Role};
 use tiny_skia::{
     Color as SkColor, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke,
@@ -13,17 +15,35 @@ use tiny_skia::{
 /// Shapes up to this many pixels wide are painted without smoothing their edges.
 const TINY_PX: f32 = 20.0;
 
-/// Paints the list on the ground colour. Returns `None` for an image without pixels.
-pub fn render(list: &DrawList, width_px: u32, height_px: u32) -> Option<Pixmap> {
-    let mut image = Pixmap::new(width_px, height_px)?;
-    image.fill(sk_color(Role::Ground));
-    let mut rest = list.as_slice();
-    while let Some(first) = rest.first() {
-        let run = run_length(rest, first);
-        paint(&mut image, &rest[..run]);
-        rest = &rest[run..];
+/// Paints draw lists. It keeps what is worth keeping between pictures: the glyphs of the vector
+/// font, which are made once.
+#[derive(Default)]
+pub struct Renderer {
+    mono: MonoFont,
+}
+
+impl Renderer {
+    pub fn new() -> Self {
+        Self::default()
     }
-    Some(image)
+
+    /// Paints the list on the ground colour. Returns `None` for an image without pixels.
+    pub fn render(&mut self, list: &DrawList, width_px: u32, height_px: u32, font: FontChoice) -> Option<Pixmap> {
+        let mut image = Pixmap::new(width_px, height_px)?;
+        image.fill(sk_color(Role::Ground));
+        let mut rest = list.as_slice();
+        while let Some(first) = rest.first() {
+            let run = run_length(rest, first);
+            paint(&mut image, &rest[..run], font, &mut self.mono);
+            rest = &rest[run..];
+        }
+        Some(image)
+    }
+}
+
+/// Paints the list with the pixel font, with a renderer of its own (for a single picture).
+pub fn render(list: &DrawList, width_px: u32, height_px: u32) -> Option<Pixmap> {
+    Renderer::new().render(list, width_px, height_px, FontChoice::Pixel)
 }
 
 /// How many items from the start of `items` can be painted as one: the same kind, role and line
@@ -42,7 +62,7 @@ fn run_length(items: &[Item], first: &Item) -> usize {
 }
 
 /// Paints items that `run_length` says belong together.
-fn paint(image: &mut Pixmap, run: &[Item]) {
+fn paint(image: &mut Pixmap, run: &[Item], font: FontChoice, mono: &mut MonoFont) {
     let mut paint = Paint::default();
     paint.set_color(sk_color(run[0].role()));
     paint.anti_alias = true;
@@ -71,16 +91,22 @@ fn paint(image: &mut Pixmap, run: &[Item]) {
                 image.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
-        Item::Text { pos, text, scale, .. } => {
-            // Font pixels are whole squares: no anti-aliasing keeps the letters sharp.
-            paint.anti_alias = false;
-            let size = *scale as f32;
-            for (x, y) in font::text_pixels(text) {
-                if let Some(square) = Rect::from_xywh(pos.x + x as f32 * size, pos.y + y as f32 * size, size, size) {
-                    image.fill_rect(square, &paint, Transform::identity(), None);
+        Item::Text { pos, text, scale, role } => match font {
+            FontChoice::Pixel => {
+                // Font pixels are whole squares: no anti-aliasing keeps the letters sharp.
+                paint.anti_alias = false;
+                let size = *scale as f32;
+                for (x, y) in font::text_pixels(text) {
+                    if let Some(square) = Rect::from_xywh(pos.x + x as f32 * size, pos.y + y as f32 * size, size, size) {
+                        image.fill_rect(square, &paint, Transform::identity(), None);
+                    }
                 }
             }
-        }
+            FontChoice::Mono => {
+                let theme::Color(r, g, b, a) = theme::color(*role);
+                mono.paint(image, pos.x, pos.y, text, *scale, [r, g, b, a]);
+            }
+        },
     }
 }
 
@@ -190,5 +216,33 @@ mod tests {
     #[test]
     fn an_image_without_pixels_is_refused() {
         assert!(render(&DrawList::new(), 0, 10).is_none());
+    }
+
+    #[test]
+    fn the_two_fonts_paint_the_same_text_differently_but_in_the_same_place() {
+        let list = vec![Item::Text { pos: Point::new(10.0, 10.0), text: "Settings".to_string(), role: Role::PanelText, scale: 3 }];
+        let mut renderer = Renderer::new();
+        let pixel = renderer.render(&list, 200, 60, FontChoice::Pixel).unwrap();
+        let mono = renderer.render(&list, 200, 60, FontChoice::Mono).unwrap();
+        assert_ne!(pixel.data(), mono.data());
+        let ground = theme::color(Role::Ground);
+        let extent = |image: &Pixmap| {
+            let lit: Vec<(u32, u32)> = (0..60).flat_map(|y| (0..200).map(move |x| (x, y))).filter(|&(x, y)| {
+                let p = image.pixel(x, y).unwrap();
+                [p.red(), p.green(), p.blue()] != [ground.0, ground.1, ground.2]
+            }).collect();
+            (lit.iter().map(|p| p.0).min().unwrap(), lit.iter().map(|p| p.0).max().unwrap())
+        };
+        let (a, b) = (extent(&pixel), extent(&mono));
+        assert!(a.0.abs_diff(b.0) <= 4 && a.1.abs_diff(b.1) <= 6, "{a:?} and {b:?}: both fonts fill the same width");
+    }
+
+    #[test]
+    fn a_renderer_keeps_working_over_many_pictures() {
+        let list = vec![Item::Text { pos: Point::new(2.0, 2.0), text: "abc".to_string(), role: Role::PanelText, scale: 2 }];
+        let mut renderer = Renderer::new();
+        let first = renderer.render(&list, 80, 30, FontChoice::Mono).unwrap();
+        let second = renderer.render(&list, 80, 30, FontChoice::Mono).unwrap();
+        assert_eq!(first.data(), second.data());
     }
 }

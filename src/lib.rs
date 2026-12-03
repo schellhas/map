@@ -5,14 +5,22 @@
 //! world, `view` is the camera, `draw` makes a draw list and `backend` paints it.
 
 pub mod backend;
+pub mod creator;
 pub mod draw;
 pub mod font;
+pub mod form;
 pub mod game;
 pub mod generate;
 pub mod info;
+pub mod list;
+pub mod menu;
+pub mod pages;
+pub mod pacing;
 pub mod geom;
 pub mod rng;
 pub mod select;
+pub mod settings;
+pub mod shell;
 pub mod theme;
 pub mod ui;
 pub mod view;
