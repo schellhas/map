@@ -50,3 +50,9 @@ Next: the **Manual** and **Hybrid** creators (they exist as menu entries and say
 of a saved map goes to Hybrid). Ideas: curved streets and a "curviness" setting, water and land cover
 in the creator, edge editing (class, delete) by the click that already selects a street, node
 dragging, undo, a bigger font for the preview panel, scrolling lists instead of pages.
+
+## Manual map creator (started)
+
+The player decided to build the street network by hand (the random graph of Auto looked like a spider
+web). The full specification, the decisions, the architecture and the step list with its state are in
+**docs/MANUAL_CREATOR.md**. Work goes in small steps, each committed and pushed on its own.
