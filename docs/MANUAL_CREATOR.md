@@ -123,7 +123,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S6 | selection (click, shift) and edge properties panel | done |
 | S7a | fields found from the graph (`creator/blocks.rs`) | done |
 | S7b | zone per field in the automatic filling (`fill.rs` overrides) | done |
-| S7c | fields stage in the manual editor: select (click, Shift), set zone, density / wealth, fill, save | todo |
+| S7c | fields page: select (click, Shift), set zone, density / wealth, fill, save (`pages/fields.rs`) | done |
 
 ## How to continue (for a later session)
 
@@ -136,6 +136,24 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S7c: `pages/fields.rs` (`FieldsEditor`), opened by the button "Fields >" of the graph editor (it gets a
+  copy of the graph; Back returns with the graph as it was). Fields are drawn as polygons: dim if they
+  follow the automatic zone layout, in the colour of their zone if the player chose one, dark if
+  chosen empty. A click selects a field, Shift adds / takes out, empty space lets go; the Zone list
+  (Automatic, the six zones, Empty) applies to all selected fields; Density and Wealth sliders (with
+  words) as in Auto; "Fill buildings" shows the buildings (gone again when a setting changes); "Save
+  map" fills if needed and opens the name dialog (`NameDialog::save`). 12 tests + 1 shell test.
+
+## State at the end of the planned steps
+
+All steps S0 to S7c are done. Possible next work (nothing of it asked for yet): curved edges (the
+player said they will come); creating a node and an edge when an edge is dragged onto empty space; a
+confirmation before leaving with unsaved work; loading a saved map back into the manual editor (the
+map file holds the world, not the graph, so this needs the graph to be stored too -- e.g. a `graph`
+section in the map file); undo / redo; moving a node by dragging; more edge properties (speed limit,
+sidewalks, bike lane, parking: `Road` has them); manual filling of fields (the player said: later);
+Hybrid mode (Edit of a saved map goes there).
 
 - S7b: `creator/fill.rs`: `BlockChoice` {Zone(z), Empty}, `BlockOverride {at, choice}` (a field is found
   by its middle within 1 m), `build_manual(graph, bounds, fill, overrides, seed)`. A chosen zone uses

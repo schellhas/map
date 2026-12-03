@@ -129,6 +129,15 @@ Three ways to make a map: **Manual** (by hand), **Auto** (by settings) and **Hyb
 then by hand). Auto is built; Manual and Hybrid show "Coming soon", and so does *Edit* of a saved map
 (that is the hybrid creator's job).
 
+**Manual** builds the street network by hand, in a graph view (nodes and edges, not the look of the
+game); the full spec, the decisions and the work log are in `docs/MANUAL_CREATOR.md`. Left click on
+empty space adds a node; dragging from a node to another makes the street (again: removes it); a click
+selects a node or street (Shift adds); a quick second click on a node, or Backspace / Delete, removes
+the selection. The panel sets the grid (1 m to 512 m, snap on or off), and the class (alley, street,
+avenue, highway), lanes (1 to 8) and one-way of all selected streets at once. "Fields >" shows the
+fields the streets enclose: select them, give them a zone or leave them empty, set density and wealth,
+fill the rest automatically, and save.
+
 **Auto** has two steps, with the settings on the left and the map on the right (zoom with the wheel,
 drag to move, click a street to select it):
 

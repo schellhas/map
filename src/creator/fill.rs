@@ -54,8 +54,8 @@ impl Zone {
         }
     }
 
-    /// The kind of district that is mostly this zone.
-    fn district_kind(self) -> DistrictKind {
+    /// The kind of district that is mostly this zone (it decides the colour of the zone).
+    pub fn district_kind(self) -> DistrictKind {
         match self {
             Self::Living => DistrictKind::Housing,
             Self::Commercial => DistrictKind::Commerce,

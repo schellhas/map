@@ -30,8 +30,8 @@ const DEFAULT_RIGHT_ANGLES: u32 = 40;
 const DEFAULT_DEGREES: [u32; DEGREES] = [5, 20, 40, 25, 8, 2];
 
 /// The words for the density and wealth sliders (0 to 100 in as many steps).
-const DENSITY_WORDS: [&str; 6] = ["very scarce", "scarce", "loose", "normal", "dense", "super dense"];
-const WEALTH_WORDS: [&str; 6] = ["run down", "poor", "modest", "comfortable", "wealthy", "posh"];
+pub(super) const DENSITY_WORDS: [&str; 6] = ["very scarce", "scarce", "loose", "normal", "dense", "super dense"];
+pub(super) const WEALTH_WORDS: [&str; 6] = ["run down", "poor", "modest", "comfortable", "wealthy", "posh"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
@@ -354,7 +354,7 @@ impl AutoEditor {
 }
 
 /// The word for a value from 0 to 100 among `words`, that are evenly spread over the range.
-fn word(words: &[&'static str], value: u32) -> &'static str {
+pub(super) fn word(words: &[&'static str], value: u32) -> &'static str {
     words[((value as usize * words.len()) / 101).min(words.len() - 1)]
 }
 

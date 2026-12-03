@@ -47,7 +47,8 @@ const R_CLASS: usize = 7;
 const R_LANES: usize = 8;
 const R_ONE_WAY: usize = 9;
 const R_DELETE: usize = 10;
-const R_BACK: usize = 11;
+const R_FIELDS: usize = 11;
+const R_BACK: usize = 12;
 
 /// A thing that is selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +112,8 @@ impl ManualEditor {
             FormEntry::Row(Row::new("Lanes", Control::Slider { min: 1, max: u32::from(MAX_LANES), step: 1, value: 2, suffix: "" })),
             FormEntry::Row(Row::new("One-way", Control::Switch { on: false })),
             FormEntry::Row(Row::new("Delete selected", Control::Button)),
+            FormEntry::Heading("Next".into()),
+            FormEntry::Row(Row::new("Fields >", Control::Button)),
             FormEntry::Row(Row::new("Back", Control::Button)),
         ];
         Form::new("Manual", entries, side_panel(ctx), FormStyle::PANEL)
@@ -239,6 +242,7 @@ impl ManualEditor {
             }
             Outcome::Changed(row @ (R_CLASS | R_LANES | R_ONE_WAY)) => self.change_selected(row),
             Outcome::Pressed(R_DELETE) => self.delete_selection(),
+            Outcome::Pressed(R_FIELDS) => return Transition::Push(Box::new(super::fields::FieldsEditor::new(ctx, self.graph.clone(), self.bounds))),
             Outcome::Pressed(R_BACK) => return Transition::Pop(1),
             _ => {}
         }

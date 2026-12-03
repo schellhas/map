@@ -291,6 +291,20 @@ mod tests {
     }
 
     #[test]
+    fn the_manual_creator_leads_from_the_graph_to_the_fields_and_back() {
+        let (_t, mut s) = shell("fields");
+        click_text(&mut s, "Map Creator");
+        click_text(&mut s, "Manual");
+        click_text(&mut s, "Fields >");
+        assert_eq!(s.depth(), 4);
+        for wanted in ["Fields", "Zone", "Density", "Wealth", "Fill buildings", "Save map"] {
+            assert!(has(&s, wanted), "no {wanted}: {:?}", texts(&s));
+        }
+        click_text(&mut s, "Back");
+        assert!(has(&s, "Grid size"), "back in the graph editor");
+    }
+
+    #[test]
     fn the_creator_menu_has_the_three_ways_to_make_a_map() {
         let (_t, mut s) = shell("creator");
         click_text(&mut s, "Map Creator");

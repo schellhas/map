@@ -5,6 +5,7 @@
 mod auto;
 mod creator;
 mod dialogs;
+mod fields;
 mod manual;
 mod maps;
 mod menu;
@@ -13,6 +14,7 @@ mod settings_page;
 mod soon;
 
 pub use auto::AutoEditor;
+pub use fields::FieldsEditor;
 pub use manual::ManualEditor;
 pub use menu::MainMenu;
 
