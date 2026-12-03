@@ -111,7 +111,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | Step | What | State |
 |---|---|---|
 | S0 | commit and push everything done before; this design file | done |
-| S1 | grid sizes and snapping (`creator/grid.rs`) | todo |
+| S1 | grid sizes and snapping (`creator/grid.rs`) | done |
 | S2 | edit graph model (`creator/edit_graph.rs`) | todo |
 | S3 | edit graph to world conversion (props to roads) | todo |
 | S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | todo |
@@ -130,6 +130,9 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S1: `creator/grid.rs`: `SIZES_M` (the 20 sizes), `snap`, `draw_step` (which grid lines to draw at a
+  zoom: a power of two times the size, never closer than 8 px), `lines`. Default size 20 m.
 
 - S0: everything before this (settings, menus as pages, auto creator, map store) committed as
   `94617c9`. This file written.

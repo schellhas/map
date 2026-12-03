@@ -3,6 +3,7 @@
 
 pub mod delaunay;
 pub mod fill;
+pub mod grid;
 pub mod mix;
 pub mod network;
 pub mod points;
