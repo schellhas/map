@@ -122,7 +122,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S5 | mouse: add node, drag edge, toggle, double click removes | done |
 | S6 | selection (click, shift) and edge properties panel | done |
 | S7a | fields found from the graph (`creator/blocks.rs`) | done |
-| S7b | zone per field in the automatic filling (`fill.rs` overrides) | todo |
+| S7b | zone per field in the automatic filling (`fill.rs` overrides) | done |
 | S7c | fields stage in the manual editor: select (click, Shift), set zone, density / wealth, fill, save | todo |
 
 ## How to continue (for a later session)
@@ -136,6 +136,11 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S7b: `creator/fill.rs`: `BlockChoice` {Zone(z), Empty}, `BlockOverride {at, choice}` (a field is found
+  by its middle within 1 m), `build_manual(graph, bounds, fill, overrides, seed)`. A chosen zone uses
+  the zone's style (density / wealth of the fill settings still apply); Empty builds nothing (no park
+  either). Fields without a choice follow the automatic zone layout.
 
 - S7a: `creator/blocks.rs`: `blocks(&EditGraph)` finds the closed fields (faces of the planar graph, via
   `generate::graph`), `Block {ring, centroid, area}`, `block_at(blocks, point)` (smallest field that

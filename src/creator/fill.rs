@@ -89,6 +89,25 @@ impl Zone {
     }
 }
 
+/// What the player chose for one field (block) by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockChoice {
+    /// The field is filled as this zone, whatever the zones of the area say.
+    Zone(Zone),
+    /// Nothing is built in the field.
+    Empty,
+}
+
+/// A choice for the field whose middle is at `at` (a field is found again by its middle).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlockOverride {
+    pub at: Point,
+    pub choice: BlockChoice,
+}
+
+/// A choice belongs to the field if its middle is this near (in metres).
+const OVERRIDE_MATCH_M: f32 = 1.0;
+
 /// The settings of the automatic filling.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FillParams {
@@ -145,7 +164,7 @@ pub fn build_world(network: &Network, fill: Option<&FillParams>, seed: u64) -> W
 }
 
 pub fn build(network: &Network, fill: Option<&FillParams>, seed: u64) -> Built {
-    build_with(network, None, fill, seed)
+    build_with(network, None, fill, &[], seed)
 }
 
 /// A network from the graph that the player built by hand, and the properties of its edges in the
@@ -159,14 +178,14 @@ pub fn network_from_graph(graph: &EditGraph, bounds: Bounds) -> (Network, Vec<Ed
 
 /// The world of a graph that the player built by hand: the streets as asked for (class, lanes,
 /// one-way), the areas, and with `fill` the buildings in the blocks.
-pub fn build_manual(graph: &EditGraph, bounds: Bounds, fill: Option<&FillParams>, seed: u64) -> Built {
+pub fn build_manual(graph: &EditGraph, bounds: Bounds, fill: Option<&FillParams>, overrides: &[BlockOverride], seed: u64) -> Built {
     let (network, props) = network_from_graph(graph, bounds);
-    build_with(&network, Some(&props), fill, seed)
+    build_with(&network, Some(&props), fill, overrides, seed)
 }
 
 /// `props` are the properties of the edges, if the player chose them; otherwise the classes follow
 /// from the shape of the network.
-fn build_with(network: &Network, props: Option<&[EdgeProps]>, fill: Option<&FillParams>, seed: u64) -> Built {
+fn build_with(network: &Network, props: Option<&[EdgeProps]>, fill: Option<&FillParams>, overrides: &[BlockOverride], seed: u64) -> Built {
     let mut g = Generator::new(seed);
     let b = network.bounds;
     let mut world = World::new(Bounds::new(b.min.x, b.min.y, b.width(), b.height()));
@@ -194,7 +213,7 @@ fn build_with(network: &Network, props: Option<&[EdgeProps]>, fill: Option<&Fill
         }
         ward_zones = areas.wards.iter().zip(&zones).map(|(w, &z)| (w.id, z)).collect();
         name_districts_by_zone(&mut world, &areas, &zones);
-        add_buildings(&mut g, &mut world, &graph, &areas, &zones, fill);
+        add_buildings(&mut g, &mut world, &graph, &areas, &zones, fill, overrides);
     }
     Built { world, zone_shares, ward_zones }
 }
@@ -412,7 +431,7 @@ fn style(zone: Zone, density: f32, wealth: f32) -> Style<'static> {
     }
 }
 
-fn add_buildings(g: &mut Generator, world: &mut World, graph: &Graph, areas: &Areas, zones: &[Zone], fill: &FillParams) {
+fn add_buildings(g: &mut Generator, world: &mut World, graph: &Graph, areas: &Areas, zones: &[Zone], fill: &FillParams, overrides: &[BlockOverride]) {
     let (density, wealth) = (fill.density as f32 / 100.0, fill.wealth as f32 / 100.0);
     let styles: Vec<Style<'static>> = Zone::ALL.iter().map(|&z| style(z, density, wealth)).collect();
     let style_of = |ward: usize| &styles[Zone::ALL.iter().position(|&z| z == zones[ward]).expect("a known zone")];
@@ -422,7 +441,13 @@ fn add_buildings(g: &mut Generator, world: &mut World, graph: &Graph, areas: &Ar
         let Some(usable) = lots::usable_area(&face.ring, &face.half_widths) else { continue };
         let center = Polygon::new(usable.clone()).centroid();
         let ward = areas.ward_index_at(center);
-        let style = style_of(ward);
+        let ring_middle = Polygon::new(face.ring.clone()).centroid();
+        let chosen = overrides.iter().find(|o| o.at.distance(ring_middle) < OVERRIDE_MATCH_M).map(|o| o.choice);
+        let style = match chosen {
+            Some(BlockChoice::Empty) => continue,
+            Some(BlockChoice::Zone(zone)) => &styles[Zone::ALL.iter().position(|&z| z == zone).expect("a known zone")],
+            None => style_of(ward),
+        };
         if rng.chance(style.park_chance) && !obstacles.blocks(center) {
             let kind = GreenKind::Park;
             world.greens.push(Green { id: g.ids.issue(), kind, outline: Polygon::new(usable), buildable: kind.buildable(), fertility: kind.base_fertility(), wetness: kind.base_wetness() });
@@ -469,7 +494,7 @@ mod tests {
         let (mut g, bounds) = drawn();
         let first = g.edges()[0].id;
         g.change_props(&[first], |p| EdgeProps { class: RoadClass::Avenue, one_way: true, ..p }.with_lanes(6));
-        let w = build_manual(&g, bounds, None, 1).world;
+        let w = build_manual(&g, bounds, None, &[], 1).world;
         assert_eq!(w.roads.len(), 4);
         let r = &w.roads[0];
         assert_eq!((r.class, r.lanes, r.one_way), (RoadClass::Avenue, 6, true));
@@ -483,20 +508,68 @@ mod tests {
     #[test]
     fn a_block_made_by_hand_is_filled_automatically() {
         let (g, bounds) = drawn();
-        let bare = build_manual(&g, bounds, None, 2).world;
-        let full = build_manual(&g, bounds, Some(&FillParams { density: 80, ..FillParams::default() }), 2).world;
+        let bare = build_manual(&g, bounds, None, &[], 2).world;
+        let full = build_manual(&g, bounds, Some(&FillParams { density: 80, ..FillParams::default() }), &[], 2).world;
         assert!(bare.buildings.is_empty() && full.buildings.len() > 10, "{} buildings", full.buildings.len());
         assert_eq!(bare.roads, full.roads);
         assert!(full.buildings.iter().all(|b| {
             let c = b.footprint.center;
             c.x > 100.0 && c.x < 500.0 && c.y > 100.0 && c.y < 500.0
         }), "inside the square");
-        assert_eq!(build_manual(&g, bounds, Some(&FillParams::default()), 2).world, build_manual(&g, bounds, Some(&FillParams::default()), 2).world);
+        assert_eq!(build_manual(&g, bounds, Some(&FillParams::default()), &[], 2).world, build_manual(&g, bounds, Some(&FillParams::default()), &[], 2).world);
+    }
+
+    fn middle() -> Point {
+        Point::new(300.0, 300.0)
+    }
+
+    #[test]
+    fn a_field_can_be_given_a_zone_by_hand_or_be_left_empty() {
+        let (g, bounds) = drawn();
+        let fill = FillParams { density: 80, ..FillParams::default() };
+        let usages = |choice| {
+            let o = [BlockOverride { at: middle(), choice }];
+            build_manual(&g, bounds, Some(&fill), &o, 7).world.buildings.iter().map(|b| b.usage).collect::<Vec<_>>()
+        };
+        let industry = usages(BlockChoice::Zone(Zone::Industry));
+        assert!(industry.len() > 5 && industry.iter().all(|&u| u == Usage::Industry), "{industry:?}");
+        let culture = usages(BlockChoice::Zone(Zone::Culture));
+        assert!(!culture.is_empty() && culture.iter().all(|&u| u == Usage::Culture));
+        assert!(usages(BlockChoice::Empty).is_empty(), "left empty: no buildings and no park");
+    }
+
+    #[test]
+    fn a_choice_for_a_place_where_there_is_no_field_changes_nothing() {
+        let (g, bounds) = drawn();
+        let fill = FillParams { density: 80, ..FillParams::default() };
+        let plain = build_manual(&g, bounds, Some(&fill), &[], 8).world;
+        let far = [BlockOverride { at: Point::new(5.0, 5.0), choice: BlockChoice::Empty }, BlockOverride { at: Point::new(302.0, 300.0), choice: BlockChoice::Empty }];
+        assert_eq!(build_manual(&g, bounds, Some(&fill), &far, 8).world, plain, "2 m away is another field");
+    }
+
+    #[test]
+    fn only_the_chosen_field_changes_when_there_are_two() {
+        use crate::creator::edit_graph::EditGraph;
+        let mut g = EditGraph::new();
+        let ids: Vec<_> = [(100.0, 100.0), (300.0, 100.0), (500.0, 100.0), (500.0, 500.0), (300.0, 500.0), (100.0, 500.0)].iter().map(|&(x, y)| g.add_node(Point::new(x, y)).unwrap()).collect();
+        for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0), (1, 4)] {
+            g.add_edge(ids[a], ids[b], EdgeProps::default()).unwrap();
+        }
+        let bounds = Bounds::new(0.0, 0.0, 600.0, 600.0);
+        let fill = FillParams { density: 80, ..FillParams::default() };
+        let blocks = crate::creator::blocks::blocks(&g);
+        assert_eq!(blocks.len(), 2);
+        let o = [BlockOverride { at: blocks[0].centroid, choice: BlockChoice::Empty }];
+        let w = build_manual(&g, bounds, Some(&fill), &o, 9).world;
+        let inside = |b: &Polygon, p: Point| b.contains(p);
+        let (first, second) = (Polygon::new(blocks[0].ring.clone()), Polygon::new(blocks[1].ring.clone()));
+        assert!(w.buildings.iter().all(|b| !inside(&first, b.footprint.center)), "nothing in the first field");
+        assert!(w.buildings.iter().any(|b| inside(&second, b.footprint.center)), "the second is filled");
     }
 
     #[test]
     fn an_empty_graph_is_an_empty_world_with_its_areas() {
-        let w = build_manual(&EditGraph::new(), Bounds::new(0.0, 0.0, 500.0, 500.0), Some(&FillParams::default()), 3).world;
+        let w = build_manual(&EditGraph::new(), Bounds::new(0.0, 0.0, 500.0, 500.0), Some(&FillParams::default()), &[], 3).world;
         assert!(w.roads.is_empty() && w.buildings.is_empty() && w.cities.len() == 1);
     }
 
@@ -508,7 +581,7 @@ mod tests {
         g.add_edge(ids[0], ids[1], EdgeProps::default()).unwrap();
         g.add_edge(ids[1], ids[2], EdgeProps::default()).unwrap();
         g.add_edge(ids[1], ids[3], EdgeProps::default()).unwrap();
-        let w = build_manual(&g, Bounds::new(-10.0, -10.0, 300.0, 300.0), None, 4).world;
+        let w = build_manual(&g, Bounds::new(-10.0, -10.0, 300.0, 300.0), None, &[], 4).world;
         assert_eq!(w.roads[0].name, w.roads[1].name);
         assert_ne!(w.roads[0].name, w.roads[2].name);
         assert_eq!(w.junctions.len(), 1, "the T has three roads");
@@ -517,7 +590,7 @@ mod tests {
     #[test]
     fn the_world_of_a_hand_built_graph_survives_saving() {
         let (g, bounds) = drawn();
-        let w = build_manual(&g, bounds, Some(&FillParams::default()), 5).world;
+        let w = build_manual(&g, bounds, Some(&FillParams::default()), &[], 5).world;
         assert_eq!(crate::world::format::read(&crate::world::format::write(&w)).expect("readable"), w);
     }
 
