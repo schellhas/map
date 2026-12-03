@@ -143,7 +143,8 @@ impl App {
         match key {
             WinitKey::Named(NamedKey::Enter) => self.shell.key(Key::Enter),
             WinitKey::Named(NamedKey::Escape) => self.shell.key(Key::Escape),
-            WinitKey::Named(NamedKey::Backspace) => self.shell.key(Key::Backspace),
+            // The Delete key does what Backspace does: it deletes (a character, or the selection).
+            WinitKey::Named(NamedKey::Backspace | NamedKey::Delete) => self.shell.key(Key::Backspace),
             WinitKey::Named(NamedKey::ArrowUp) => self.shell.key(Key::Up),
             WinitKey::Named(NamedKey::ArrowDown) => self.shell.key(Key::Down),
             WinitKey::Named(NamedKey::ArrowLeft) => self.shell.key(Key::Left),

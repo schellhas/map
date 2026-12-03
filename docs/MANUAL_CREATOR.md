@@ -120,7 +120,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S3 | edit graph to world conversion (props to roads) | done |
 | S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | done |
 | S5 | mouse: add node, drag edge, toggle, double click removes | done |
-| S6 | selection (click, shift) and edge properties panel | todo |
+| S6 | selection (click, shift) and edge properties panel | done |
 | S7 | fields: selection, zone attribute, automatic filling, save | todo |
 
 ## How to continue (for a later session)
@@ -134,6 +134,15 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S6: selection in `pages/manual.rs`. A click on a node or a street selects it; Shift adds / takes out;
+  a click on empty space lets go (and adds a node). Selected things are red and bigger. The panel has a
+  "Selection" section: how many ("2 streets, 1 node", "(mixed)" if their properties differ), Class
+  (Alley / Street / Avenue / Highway), Lanes (1 to 8), One-way, Delete selected. A change applies only
+  *that* property to *all* selected streets (the others keep their own values); the rows are dimmed
+  unless a street is selected and show the first street's values. Backspace and Delete (the window maps
+  Delete to Backspace) remove the selection; Escape lets go of the selection before it leaves the page.
+  Ids that vanished are dropped from the selection. 9 more tests.
 
 - S5: mouse tools in `pages/manual.rs`. Left press on empty space adds a node (snapped if snap is on;
   refused outside the map, or where a node is). Left press on a node starts a drag; letting go on

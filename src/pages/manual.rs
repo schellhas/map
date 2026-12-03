@@ -3,11 +3,13 @@
 //!
 //! State of this file: S4 (the view: grid, nodes, edges, camera, side panel) and S5 (the mouse
 //! tools: a click on empty space adds a node, dragging from a node to another makes the edge or, if
-//! it is there, removes it, a double click on a node removes it). Selection and properties come in S6,
-//! the fields and the automatic filling in S7.
+//! it is there, removes it, a double click on a node removes it) and S6 (selection: a click on a node
+//! or an edge selects it, Shift adds to the selection; the panel changes class, lanes and one-way of
+//! all selected edges at once; Backspace / Delete removes the selection). The fields and the automatic
+//! filling come in S7.
 
 use super::{preview_area, side_panel, Context, Dirty, Page, Transition};
-use crate::creator::edit_graph::{EdgeProps, EditGraph, NodeId, Toggled};
+use crate::creator::edit_graph::{EdgeId, EdgeProps, EditGraph, NodeId, Toggled, MAX_LANES};
 use crate::creator::grid::{self, DEFAULT_SIZE_INDEX, SIZES_M};
 use crate::draw::{DrawList, Item};
 use crate::form::{Control, Entry as FormEntry, Form, FormStyle, Outcome, Row};
@@ -25,8 +27,11 @@ const DEFAULT_MAP_SIZE: usize = 1;
 const FIT_FILL: f32 = 0.92;
 /// Half the side of the square that marks a node, in pixels.
 const NODE_RADIUS_PX: f32 = 4.0;
-/// A click this close (in pixels) to a node hits it.
+/// A click this close (in pixels) to a node, or to an edge, hits it.
 const NODE_PICK_PX: f32 = 9.0;
+const EDGE_PICK_PX: f32 = 6.0;
+/// The classes the panel offers, with their names.
+const CLASSES: [(RoadClass, &str); 4] = [(RoadClass::Alley, "Alley"), (RoadClass::Street, "Street"), (RoadClass::Avenue, "Avenue"), (RoadClass::Highway, "Highway")];
 /// Two clicks on the same node within this time are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(450);
 
@@ -37,7 +42,19 @@ const R_SNAP: usize = 2;
 const R_NODES: usize = 3;
 const R_EDGES: usize = 4;
 const R_MESSAGE: usize = 5;
-const R_BACK: usize = 6;
+const R_SELECTED: usize = 6;
+const R_CLASS: usize = 7;
+const R_LANES: usize = 8;
+const R_ONE_WAY: usize = 9;
+const R_DELETE: usize = 10;
+const R_BACK: usize = 11;
+
+/// A thing that is selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Selected {
+    Node(NodeId),
+    Edge(EdgeId),
+}
 
 pub struct ManualEditor {
     graph: EditGraph,
@@ -52,6 +69,9 @@ pub struct ManualEditor {
     panning_from: Option<Point>,
     /// The node that the left button went down on: an edge is dragged from it.
     dragging_from: Option<NodeId>,
+    /// Whether Shift was held when the button went down.
+    shift_at_press: bool,
+    selection: Vec<Selected>,
     /// The node that was clicked last, and when (for the double click).
     last_click: Option<(NodeId, Instant)>,
     /// What the last action did or why it was refused, shown in the panel.
@@ -70,7 +90,7 @@ impl ManualEditor {
         let bounds = Bounds::new(0.0, 0.0, w, h);
         let mut view = View::fit(bounds, ctx.width_px, ctx.height_px);
         view.fit_in(bounds, preview_area(ctx), FIT_FILL);
-        let mut editor = Self { form: Self::form_for(ctx, map_size, DEFAULT_SIZE_INDEX, true), graph, map_size, bounds, view, grid_index: DEFAULT_SIZE_INDEX, snap: true, panning_from: None, dragging_from: None, last_click: None, message: String::new(), dirty: Dirty::new() };
+        let mut editor = Self { form: Self::form_for(ctx, map_size, DEFAULT_SIZE_INDEX, true), graph, map_size, bounds, view, grid_index: DEFAULT_SIZE_INDEX, snap: true, panning_from: None, dragging_from: None, shift_at_press: false, selection: Vec::new(), last_click: None, message: String::new(), dirty: Dirty::new() };
         editor.refresh();
         editor
     }
@@ -85,6 +105,12 @@ impl ManualEditor {
             FormEntry::Row(Row::new("Nodes", Control::Info { text: String::new() })),
             FormEntry::Row(Row::new("Edges", Control::Info { text: String::new() })),
             FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
+            FormEntry::Heading("Selection".into()),
+            FormEntry::Row(Row::new("Selected", Control::Info { text: String::new() })),
+            FormEntry::Row(Row::new("Class", Control::Choice { options: CLASSES.iter().map(|c| c.1.to_string()).collect(), selected: 1 })),
+            FormEntry::Row(Row::new("Lanes", Control::Slider { min: 1, max: u32::from(MAX_LANES), step: 1, value: 2, suffix: "" })),
+            FormEntry::Row(Row::new("One-way", Control::Switch { on: false })),
+            FormEntry::Row(Row::new("Delete selected", Control::Button)),
             FormEntry::Row(Row::new("Back", Control::Button)),
         ];
         Form::new("Manual", entries, side_panel(ctx), FormStyle::PANEL)
@@ -92,11 +118,92 @@ impl ManualEditor {
 
     /// Writes the counts into the panel, and allows the map size only while nothing is drawn.
     fn refresh(&mut self) {
+        // Things that are gone are not selected any more.
+        let graph = &self.graph;
+        self.selection.retain(|s| match s {
+            Selected::Node(id) => graph.node(*id).is_some(),
+            Selected::Edge(id) => graph.edge(*id).is_some(),
+        });
         self.form.set_info(R_NODES, &self.graph.nodes().len().to_string());
         self.form.set_info(R_EDGES, &self.graph.edges().len().to_string());
         self.form.set_info(R_MESSAGE, &self.message);
         self.form.set_enabled(R_MAP_SIZE, self.graph.is_empty());
+        self.show_selection();
         self.dirty.mark();
+    }
+
+    // ---- the selection ----
+
+    fn selected_edges(&self) -> Vec<EdgeId> {
+        self.selection.iter().filter_map(|s| if let Selected::Edge(id) = s { Some(*id) } else { None }).collect()
+    }
+
+    fn selected_nodes(&self) -> Vec<NodeId> {
+        self.selection.iter().filter_map(|s| if let Selected::Node(id) = s { Some(*id) } else { None }).collect()
+    }
+
+    /// Selects a thing, or with Shift adds it to the selection (or takes it out if it is in).
+    fn select(&mut self, thing: Selected, shift: bool) {
+        if !shift {
+            self.selection = vec![thing];
+        } else if let Some(at) = self.selection.iter().position(|s| *s == thing) {
+            self.selection.remove(at);
+        } else {
+            self.selection.push(thing);
+        }
+        self.refresh();
+    }
+
+    /// Shows what is selected in the panel: how many, and the properties of the selected edges (the
+    /// rows are dimmed unless an edge is selected; with different values the first edge's are shown).
+    fn show_selection(&mut self) {
+        let edges: Vec<_> = self.selected_edges().iter().filter_map(|&id| self.graph.edge(id).copied()).collect();
+        let nodes = self.selected_nodes().len();
+        let mut parts = Vec::new();
+        if !edges.is_empty() {
+            parts.push(format!("{} street{}", edges.len(), if edges.len() == 1 { "" } else { "s" }));
+        }
+        if nodes > 0 {
+            parts.push(format!("{nodes} node{}", if nodes == 1 { "" } else { "s" }));
+        }
+        let mixed = edges.windows(2).any(|w| w[0].props != w[1].props);
+        let text = if parts.is_empty() { "nothing".to_string() } else { format!("{}{}", parts.join(", "), if mixed { " (mixed)" } else { "" }) };
+        self.form.set_info(R_SELECTED, &text);
+        let has_edges = !edges.is_empty();
+        for row in [R_CLASS, R_LANES, R_ONE_WAY] {
+            self.form.set_enabled(row, has_edges);
+        }
+        self.form.set_enabled(R_DELETE, !self.selection.is_empty());
+        if let Some(first) = edges.first() {
+            self.form.set_choice(R_CLASS, CLASSES.iter().position(|c| c.0 == first.props.class).unwrap_or(1));
+            self.form.set_slider(R_LANES, u32::from(first.props.lanes));
+            self.form.set_switch(R_ONE_WAY, first.props.one_way);
+        }
+    }
+
+    /// Removes everything that is selected.
+    fn delete_selection(&mut self) {
+        let (edges, nodes) = (self.selected_edges(), self.selected_nodes());
+        for id in edges {
+            self.graph.remove_edge(id);
+        }
+        for id in nodes {
+            self.graph.remove_node(id);
+        }
+        self.selection.clear();
+        self.say("deleted");
+    }
+
+    /// A property row of the panel changed: all selected edges get that one property.
+    fn change_selected(&mut self, row: usize) {
+        let ids = self.selected_edges();
+        match (row, self.form.row(row).control.clone()) {
+            (R_CLASS, Control::Choice { selected, .. }) => self.graph.change_props(&ids, |p| EdgeProps { class: CLASSES[selected].0, ..p }),
+            (R_LANES, Control::Slider { value, .. }) => self.graph.change_props(&ids, |p| p.with_lanes(value as u8)),
+            (R_ONE_WAY, Control::Switch { on }) => self.graph.change_props(&ids, |p| EdgeProps { one_way: on, ..p }),
+            _ => {}
+        }
+        self.refresh();
     }
 
     fn grid_size_m(&self) -> f32 {
@@ -130,6 +237,8 @@ impl ManualEditor {
                     self.snap = on;
                 }
             }
+            Outcome::Changed(row @ (R_CLASS | R_LANES | R_ONE_WAY)) => self.change_selected(row),
+            Outcome::Pressed(R_DELETE) => self.delete_selection(),
             Outcome::Pressed(R_BACK) => return Transition::Pop(1),
             _ => {}
         }
@@ -181,7 +290,7 @@ impl ManualEditor {
         }
     }
 
-    /// A click on a node: the second quick click on the same node removes it.
+    /// A click on a node selects it; the second quick click on the same node removes it.
     fn click_node(&mut self, node: NodeId) {
         let now = Instant::now();
         if self.last_click.is_some_and(|(last, at)| last == node && now.duration_since(at) <= DOUBLE_CLICK) {
@@ -190,7 +299,13 @@ impl ManualEditor {
             self.say("node removed");
         } else {
             self.last_click = Some((node, now));
+            self.select(Selected::Node(node), self.shift_at_press);
         }
+    }
+
+    /// The edge under a point on the screen, if one is.
+    fn edge_under(&self, screen: Point) -> Option<EdgeId> {
+        self.graph.edge_at(self.view.to_world(screen), EDGE_PICK_PX / self.view.scale)
     }
 
     // ---- drawing (all in screen pixels) ----
@@ -238,12 +353,17 @@ impl ManualEditor {
     fn draw_graph(&self, list: &mut DrawList) {
         for e in self.graph.edges() {
             if let Some((a, b)) = self.graph.ends(e) {
-                list.push(self.screen_line(a, b, Role::GraphEdge, Self::edge_width_px(e.props)));
+                let selected = self.selection.contains(&Selected::Edge(e.id));
+                let (role, extra) = if selected { (Role::Selection, 2.0) } else { (Role::GraphEdge, 0.0) };
+                list.push(self.screen_line(a, b, role, Self::edge_width_px(e.props) + extra));
             }
         }
         for n in self.graph.nodes() {
             let at = self.view.to_screen(n.pos);
-            list.push(Item::Fill { points: Bounds::new(at.x - NODE_RADIUS_PX, at.y - NODE_RADIUS_PX, 2.0 * NODE_RADIUS_PX, 2.0 * NODE_RADIUS_PX).to_polygon().points, role: Role::Node });
+            let selected = self.selection.contains(&Selected::Node(n.id));
+            let r = if selected { NODE_RADIUS_PX + 2.0 } else { NODE_RADIUS_PX };
+            let role = if selected { Role::Selection } else { Role::Node };
+            list.push(Item::Fill { points: Bounds::new(at.x - r, at.y - r, 2.0 * r, 2.0 * r).to_polygon().points, role });
         }
     }
 }
@@ -269,7 +389,7 @@ impl Page for ManualEditor {
         Transition::Stay
     }
 
-    fn button(&mut self, ctx: &Context, button: Button, pressed: bool, _shift: bool) -> Transition {
+    fn button(&mut self, ctx: &Context, button: Button, pressed: bool, shift: bool) -> Transition {
         match (button, pressed) {
             (Button::Middle, true) => self.panning_from = Some(ctx.cursor),
             (Button::Middle, false) => self.panning_from = None,
@@ -277,9 +397,18 @@ impl Page for ManualEditor {
                 let outcome = self.form.press(ctx.cursor);
                 return self.outcome(ctx, outcome);
             }
-            (Button::Left, true) => match self.node_under(ctx.cursor) {
-                Some(node) => self.dragging_from = Some(node),
-                None => self.add_node_at(ctx.cursor),
+            (Button::Left, true) => match (self.node_under(ctx.cursor), self.edge_under(ctx.cursor)) {
+                (Some(node), _) => {
+                    self.dragging_from = Some(node);
+                    self.shift_at_press = shift;
+                }
+                (None, Some(edge)) => self.select(Selected::Edge(edge), shift),
+                (None, None) => {
+                    if !shift {
+                        self.selection.clear();
+                    }
+                    self.add_node_at(ctx.cursor);
+                }
             },
             (Button::Left, false) => {
                 self.form.release();
@@ -317,9 +446,20 @@ impl Page for ManualEditor {
                 if self.form.close_list() {
                     return Transition::Stay;
                 }
+                // The selection is let go first; only then the page is left.
+                if !self.selection.is_empty() {
+                    self.selection.clear();
+                    self.refresh();
+                    return Transition::Stay;
+                }
                 return Transition::Pop(1);
             }
-            Key::Backspace => Outcome::Nothing,
+            Key::Backspace => {
+                if !self.selection.is_empty() {
+                    self.delete_selection();
+                }
+                Outcome::Nothing
+            }
         };
         self.outcome(ctx, outcome)
     }
@@ -657,6 +797,177 @@ mod tests {
         assert_eq!(editor.graph.nodes().len(), 3);
         assert!(editor.graph.edges().is_empty(), "its streets went with it");
         assert!(texts(&editor.draw(&ctx)).contains(&"node removed".to_string()));
+    }
+
+    // ---- selection and properties ----
+
+    fn shift_click_world(editor: &mut ManualEditor, ctx: &mut Context, at: Point) {
+        ctx.cursor = editor.view.to_screen(at);
+        editor.button(ctx, Button::Left, true, true);
+        editor.button(ctx, Button::Left, false, true);
+    }
+
+    /// Nodes (100,100) (300,100) (500,100) (300,300) with the streets 1-2, 2-3 and 2-4.
+    fn editor_with_streets(ctx: &mut Context) -> ManualEditor {
+        let mut editor = editor_with_nodes(ctx);
+        drag_world(&mut editor, ctx, Point::new(100.0, 100.0), Point::new(300.0, 100.0));
+        drag_world(&mut editor, ctx, Point::new(300.0, 100.0), Point::new(500.0, 100.0));
+        drag_world(&mut editor, ctx, Point::new(300.0, 100.0), Point::new(300.0, 300.0));
+        editor.selection.clear();
+        editor.refresh();
+        editor
+    }
+
+    fn row_enabled(editor: &ManualEditor, row: usize) -> bool {
+        editor.form.row(row).enabled
+    }
+
+    #[test]
+    fn a_click_on_a_node_or_a_street_selects_it_and_empty_space_clears_the_selection() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        assert!(texts(&editor.draw(&ctx)).contains(&"nothing".to_string()));
+        click_world(&mut editor, &mut ctx, Point::new(100.0, 100.0));
+        assert_eq!(editor.selection.len(), 1);
+        assert!(texts(&editor.draw(&ctx)).contains(&"1 node".to_string()));
+        assert!(!row_enabled(&editor, R_CLASS), "a node has no street properties");
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 102.0));
+        assert_eq!(editor.selected_edges().len(), 1);
+        assert!(texts(&editor.draw(&ctx)).contains(&"1 street".to_string()));
+        assert!(row_enabled(&editor, R_CLASS) && row_enabled(&editor, R_LANES) && row_enabled(&editor, R_ONE_WAY));
+        click_world(&mut editor, &mut ctx, Point::new(400.0, 400.0));
+        assert!(editor.selection.is_empty(), "a click on empty space lets go (and adds a node)");
+        assert!(!row_enabled(&editor, R_CLASS));
+    }
+
+    #[test]
+    fn shift_adds_and_removes_things_from_the_selection() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 100.0));
+        shift_click_world(&mut editor, &mut ctx, Point::new(400.0, 100.0));
+        assert_eq!(editor.selected_edges().len(), 2);
+        assert!(texts(&editor.draw(&ctx)).contains(&"2 streets (mixed)".to_string()) || texts(&editor.draw(&ctx)).contains(&"2 streets".to_string()));
+        shift_click_world(&mut editor, &mut ctx, Point::new(500.0, 100.0));
+        assert_eq!((editor.selected_edges().len(), editor.selected_nodes().len()), (2, 1), "a node too");
+        assert!(texts(&editor.draw(&ctx)).contains(&"2 streets, 1 node".to_string()));
+        shift_click_world(&mut editor, &mut ctx, Point::new(400.0, 100.0));
+        assert_eq!(editor.selected_edges().len(), 1, "shift on a selected street lets it go");
+        click_world(&mut editor, &mut ctx, Point::new(300.0, 200.0));
+        assert_eq!(editor.selection.len(), 1, "without shift the selection is replaced");
+    }
+
+    #[test]
+    fn selected_things_are_drawn_in_red_and_bigger() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 100.0));
+        shift_click_world(&mut editor, &mut ctx, Point::new(500.0, 100.0));
+        let list = editor.draw(&ctx);
+        assert_eq!(count(&list, Role::Selection), 2, "one street and one node");
+        assert_eq!(count(&list, Role::GraphEdge), 2);
+        assert_eq!(count(&list, Role::Node), 3);
+    }
+
+    fn pick_class(editor: &mut ManualEditor, ctx: &mut Context, option: usize) {
+        ctx.cursor = editor.form.control_center(R_CLASS);
+        editor.button(ctx, Button::Left, true, false);
+        ctx.cursor = editor.form.option_center(R_CLASS, option);
+        editor.button(ctx, Button::Left, true, false);
+    }
+
+    #[test]
+    fn the_class_of_all_selected_streets_changes_together_and_the_other_properties_stay() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        let ids: Vec<EdgeId> = editor.graph.edges().iter().map(|e| e.id).collect();
+        editor.graph.change_props(&ids[..1], |p| p.with_lanes(4));
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 100.0));
+        shift_click_world(&mut editor, &mut ctx, Point::new(400.0, 100.0));
+        assert!(texts(&editor.draw(&ctx)).contains(&"2 streets (mixed)".to_string()), "the lanes differ");
+        pick_class(&mut editor, &mut ctx, 2);
+        for id in &ids[..2] {
+            assert_eq!(editor.graph.edge(*id).unwrap().props.class, RoadClass::Avenue);
+        }
+        assert_eq!(editor.graph.edge(ids[0]).unwrap().props.lanes, 4);
+        assert_eq!(editor.graph.edge(ids[1]).unwrap().props.lanes, 2, "each keeps its own lanes");
+        assert_eq!(editor.graph.edge(ids[2]).unwrap().props.class, RoadClass::Street, "the third was not selected");
+    }
+
+    #[test]
+    fn lanes_and_one_way_of_the_selection_change_from_the_panel() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 100.0));
+        shift_click_world(&mut editor, &mut ctx, Point::new(400.0, 100.0));
+        // The panel shows the first street's values; the keyboard steps the lanes up.
+        editor.form.cursor_moved(editor.form.control_center(R_LANES));
+        ctx.cursor = editor.form.control_center(R_LANES);
+        editor.key(&ctx, Key::Right);
+        editor.key(&ctx, Key::Right);
+        for e in editor.selected_edges() {
+            assert_eq!(editor.graph.edge(e).unwrap().props.lanes, 4);
+        }
+        ctx.cursor = editor.form.control_center(R_ONE_WAY);
+        editor.button(&ctx, Button::Left, true, false);
+        for e in editor.selected_edges() {
+            assert!(editor.graph.edge(e).unwrap().props.one_way);
+        }
+        let other = editor.graph.edges().last().unwrap();
+        assert!(!other.props.one_way && other.props.lanes == 2, "the unselected street is as it was");
+    }
+
+    #[test]
+    fn the_panel_shows_the_properties_of_the_selected_street() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        let first = editor.graph.edges()[0].id;
+        editor.graph.change_props(&[first], |p| EdgeProps { class: RoadClass::Highway, one_way: true, ..p }.with_lanes(6));
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 100.0));
+        let t = texts(&editor.draw(&ctx));
+        assert!(t.contains(&"Highway".to_string()) && t.contains(&"6".to_string()) && t.contains(&"On".to_string()), "{t:?}");
+    }
+
+    #[test]
+    fn delete_removes_the_selected_streets_and_nodes() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 100.0));
+        editor.key(&ctx, Key::Backspace);
+        assert_eq!((editor.graph.edges().len(), editor.graph.nodes().len()), (2, 4), "the street only");
+        assert!(editor.selection.is_empty());
+        click_world(&mut editor, &mut ctx, Point::new(300.0, 100.0));
+        editor.key(&ctx, Key::Backspace);
+        assert_eq!((editor.graph.edges().len(), editor.graph.nodes().len()), (0, 3), "the node and the streets at it");
+        // The button does the same.
+        click_world(&mut editor, &mut ctx, Point::new(500.0, 100.0));
+        ctx.cursor = editor.form.control_center(R_DELETE);
+        editor.button(&ctx, Button::Left, true, false);
+        assert_eq!(editor.graph.nodes().len(), 2);
+        assert!(!row_enabled(&editor, R_DELETE), "nothing is selected any more");
+    }
+
+    #[test]
+    fn a_selection_loses_what_was_removed_and_escape_lets_go_before_it_leaves() {
+        let mut ctx = context();
+        let mut editor = editor_with_streets(&mut ctx);
+        click_world(&mut editor, &mut ctx, Point::new(200.0, 100.0));
+        drag_world(&mut editor, &mut ctx, Point::new(100.0, 100.0), Point::new(300.0, 100.0));
+        assert!(editor.selection.is_empty(), "the selected street was removed by the drag");
+        click_world(&mut editor, &mut ctx, Point::new(400.0, 100.0));
+        assert!(matches!(editor.key(&ctx, Key::Escape), Transition::Stay));
+        assert!(editor.selection.is_empty());
+        assert!(matches!(editor.key(&ctx, Key::Escape), Transition::Pop(1)));
+    }
+
+    #[test]
+    fn a_drag_from_a_node_does_not_select_but_a_click_on_it_does() {
+        let mut ctx = context();
+        let mut editor = editor_with_nodes(&mut ctx);
+        drag_world(&mut editor, &mut ctx, Point::new(100.0, 100.0), Point::new(300.0, 100.0));
+        assert!(editor.selection.is_empty());
+        click_world(&mut editor, &mut ctx, Point::new(100.0, 100.0));
+        assert_eq!(editor.selected_nodes().len(), 1);
     }
 
     #[test]
