@@ -273,12 +273,21 @@ mod tests {
         assert!(has(&s, "Coming soon"));
         s.key(Key::Escape);
         click_text(&mut s, "Map Creator");
-        for mode in ["Manual", "Hybrid"] {
-            click_text(&mut s, mode);
-            assert!(has(&s, "Coming soon"), "{mode}");
-            s.key(Key::Escape);
-            assert!(has(&s, "Map Creator"), "back in the creator menu after {mode}");
-        }
+        click_text(&mut s, "Hybrid");
+        assert!(has(&s, "Coming soon"));
+        s.key(Key::Escape);
+        assert!(has(&s, "Map Creator"), "back in the creator menu after Hybrid");
+    }
+
+    #[test]
+    fn manual_opens_the_graph_editor_and_back_returns() {
+        let (_t, mut s) = shell("manual");
+        click_text(&mut s, "Map Creator");
+        click_text(&mut s, "Manual");
+        assert!(has(&s, "Manual") && has(&s, "Grid size") && has(&s, "Grid snap"), "{:?}", texts(&s));
+        assert_eq!(s.depth(), 3);
+        click_text(&mut s, "Back");
+        assert!(has(&s, "Map Creator"));
     }
 
     #[test]

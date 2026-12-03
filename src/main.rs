@@ -17,6 +17,8 @@ const SCREENSHOT_HEIGHT_PX: u32 = 1200;
 const USAGE: &str = "usage: light [seed]                       play
        light [seed] --screenshot <file.png> [x y scale]
                                            paint the map (or a spot of it) into a PNG, no window
+       light [seed] --screenshot-manual <file.png> [mono]
+                                           paint the manual map creator (graph view) into a PNG
        light [seed] --screenshot-editor <file.png> [buildings] [mono]
                                            paint the automatic map creator (second step with `buildings`) into a PNG
        light [seed] --screenshot-auto <file.png> [streets] [dense] [rich]
@@ -44,6 +46,7 @@ fn main() -> ExitCode {
             print_summary(&generate(seed));
             Ok(())
         }
+        ["--screenshot-manual", file, ref options @ ..] => manual_screenshot(seed, Path::new(file), options),
         ["--screenshot-editor", file, ref options @ ..] => editor_screenshot(seed, Path::new(file), options),
         ["--screenshot-auto", file, ref options @ ..] => auto_screenshot(seed, Path::new(file), options),
         ["--screenshot-menu", file, ref options @ ..] => menu_screenshot(seed, Path::new(file), options, false),
@@ -98,6 +101,19 @@ fn auto_screenshot(seed: u64, file: &Path, options: &[&str]) -> Result<(), Box<d
     }
     let world = creator::fill::build_world(&network, (!options.contains(&"streets")).then_some(&fill), seed);
     screenshot(&world, file, None)
+}
+
+/// Paints the manual map creator as the player sees it: Map Creator is the fourth entry of the main
+/// menu and Manual the first of that.
+fn manual_screenshot(seed: u64, file: &Path, options: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    let font = if options.contains(&"mono") { FontChoice::Mono } else { FontChoice::Pixel };
+    let (width, height) = (SCREENSHOT_WIDTH_PX as f32, SCREENSHOT_HEIGHT_PX as f32);
+    let store = MapStore::new(std::env::temp_dir().join("oberbefehlshaber-screenshots"));
+    let mut shell = Shell::new(seed, Settings { font, ..Settings::default() }, store, width, height);
+    (0..3).for_each(|_| shell.key(Key::Down));
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    png::save(&shell.draw(), SCREENSHOT_WIDTH_PX, SCREENSHOT_HEIGHT_PX, font, file)
 }
 
 /// Paints the automatic map creator as the player sees it, by pressing the keys that lead there.

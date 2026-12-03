@@ -5,6 +5,7 @@
 mod auto;
 mod creator;
 mod dialogs;
+mod manual;
 mod maps;
 mod menu;
 mod play;
@@ -12,6 +13,7 @@ mod settings_page;
 mod soon;
 
 pub use auto::AutoEditor;
+pub use manual::ManualEditor;
 pub use menu::MainMenu;
 
 use crate::creator::store::MapStore;

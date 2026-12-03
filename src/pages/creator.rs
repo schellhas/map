@@ -2,6 +2,7 @@
 //! (Auto) and both (Hybrid). The player's own maps are managed from here too.
 
 use super::auto::AutoEditor;
+use super::manual::ManualEditor;
 use super::maps::MyMaps;
 use super::soon::Soon;
 use super::{list_click, list_key, Chosen, Context, Dirty, Page, Transition};
@@ -51,7 +52,7 @@ impl CreatorMenu {
     fn choose(&mut self, ctx: &Context, entry: Entry) -> Transition {
         self.dirty.mark();
         match entry {
-            Entry::Manual => Transition::Push(Box::new(Soon::new("Manual creator"))),
+            Entry::Manual => Transition::Push(Box::new(ManualEditor::new(ctx))),
             Entry::Auto => Transition::Push(Box::new(AutoEditor::new(ctx))),
             Entry::Hybrid => Transition::Push(Box::new(Soon::new("Hybrid creator"))),
             Entry::MyMaps => Transition::Push(Box::new(MyMaps::new(ctx))),

@@ -45,6 +45,10 @@ pub enum Role {
     TextDim,
     /// A junction of the street network in the map creator.
     Node,
+    /// The graph view of the manual creator: the map area, the grid lines and the edges.
+    MapArea,
+    GridLine,
+    GraphEdge,
 }
 
 /// Red, green, blue, alpha.
@@ -107,5 +111,8 @@ pub fn color(role: Role) -> Color {
         Role::Handle => rgb(226, 232, 245),
         Role::TextDim => rgb(124, 132, 148),
         Role::Node => rgb(236, 150, 36),
+        Role::MapArea => rgb(18, 24, 36),
+        Role::GridLine => rgb(34, 44, 62),
+        Role::GraphEdge => rgb(150, 172, 206),
     }
 }

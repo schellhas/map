@@ -118,7 +118,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S1 | grid sizes and snapping (`creator/grid.rs`) | done |
 | S2 | edit graph model (`creator/edit_graph.rs`) | done |
 | S3 | edit graph to world conversion (props to roads) | done |
-| S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | todo |
+| S4 | `ManualEditor` page: graph view (grid, nodes, edges, camera) + "Manual" menu entry | done |
 | S5 | mouse: add node, drag edge, toggle, double click removes | todo |
 | S6 | selection (click, shift) and edge properties panel | todo |
 | S7 | fields: selection, zone attribute, automatic filling, save | todo |
@@ -134,6 +134,14 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
    `src/main.rs`). Add one for the manual editor in S4.
 
 ## Log
+
+- S4: `pages/manual.rs` (`ManualEditor`): graph view with its own drawing (map area, grid lines at the
+  chosen size via `grid::draw_step`, edges as lines whose thickness follows the class, nodes as
+  orange squares), camera (wheel zooms at the mouse, middle button pans), side panel with Map size
+  (only while the graph is empty), Grid size (list of the 20 sizes), Grid snap (switch), counts, Back.
+  Menu: Map Creator > Manual opens it. New theme roles `MapArea`, `GridLine`, `GraphEdge`. Screenshot:
+  `light --screenshot-manual f.png`. NOT yet: any mouse tool (S5), selection (S6), fields (S7).
+  `ManualEditor::with_graph` exists for tests.
 
 - S4a (preparation for S4): `View::fit_in(bounds, region, fill)` (the camera fits a map into a part of the
   screen; `Game::fit_to` uses it), and `pages::side_panel` / `pages::preview_area` (the layout that
