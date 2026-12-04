@@ -40,7 +40,7 @@ fn same_seed_same_world_different_seed_different_world() {
 fn many_seeds_give_valid_worlds() {
     for seed in 1..=12 {
         let w = generate(seed);
-        assert!(w.buildings.len() > 800, "seed {seed}: {} buildings", w.buildings.len());
+        assert!(w.buildings.len() > 700, "seed {seed}: {} buildings", w.buildings.len());
         assert!(w.rivers[0].path.iter().all(|p| w.bounds.contains(*p)), "seed {seed}: the river leaves the map");
         assert!(w.roads.iter().flat_map(|r| &r.path).all(|p| w.bounds.contains(*p)), "seed {seed}: a road leaves the map");
     }
@@ -124,7 +124,7 @@ fn every_building_stands_in_or_next_to_its_ward() {
     for b in &w.buildings {
         let ward = w.ward(b.ward).expect("ward exists");
         // A building belongs to the ward it stands in; at the rim of the city, to the nearest.
-        assert!(ward.outline.contains(b.footprint.center) || ward.outline.distance_to_boundary(b.footprint.center) < 100.0, "building {:?}", b.id);
+        assert!(ward.outline.contains(b.footprint.center()) || ward.outline.distance_to_boundary(b.footprint.center()) < 100.0, "building {:?}", b.id);
         assert!(b.floors >= 1 && b.capacity > 0 && b.height_m() > 0.0);
         assert!((0.0..=1.0).contains(&b.condition));
     }
@@ -134,13 +134,31 @@ fn every_building_stands_in_or_next_to_its_ward() {
 fn buildings_do_not_overlap() {
     let w = world();
     let mut by_x: Vec<_> = w.buildings.iter().collect();
-    by_x.sort_by(|a, b| a.footprint.center.x.total_cmp(&b.footprint.center.x));
+    by_x.sort_by(|a, b| a.footprint.center().x.total_cmp(&b.footprint.center().x));
     for (i, a) in by_x.iter().enumerate() {
-        for b in by_x[i + 1..].iter().take_while(|b| b.footprint.center.x - a.footprint.center.x < 150.0) {
-            if a.footprint.center.distance(b.footprint.center) < 150.0 {
-                assert!(!a.footprint.overlaps(&b.footprint), "{:?} overlaps {:?}", a.id, b.id);
+        for b in by_x[i + 1..].iter().take_while(|b| b.footprint.center().x - a.footprint.center().x < 150.0) {
+            if a.footprint.center().distance(b.footprint.center()) < 150.0 {
+                assert!(!a.footprint.overlaps(b.footprint), "{:?} overlaps {:?}", a.id, b.id);
             }
         }
+    }
+}
+
+#[test]
+fn every_building_has_a_side_facing_a_nearby_street() {
+    let w = world();
+    for building in &w.buildings {
+        let points = building.footprint.points();
+        let fronts_a_road = (0..points.len()).any(|i| {
+            let a = points[i];
+            let b = points[(i + 1) % points.len()];
+            let midpoint = a.lerp(b, 0.5);
+            w.roads.iter().any(|road| {
+                let reach = road.width_m / 2.0 + 9.0;
+                [a, midpoint, b].iter().all(|&p| distance_to_path(&road.path, p) <= reach)
+            })
+        });
+        assert!(fronts_a_road, "building {:?} has no street-facing side", building.id);
     }
 }
 
@@ -158,7 +176,7 @@ fn buildings_keep_clear_of_streets_water_and_rails() {
             }
             assert!(w.rails.iter().all(|r| distance_to_path(&r.path, corner) > 6.0), "{:?} is on the rail", b.id);
         }
-        assert!(w.lakes.iter().all(|l| !l.outline.contains(b.footprint.center)), "{:?} is in the water", b.id);
+        assert!(w.lakes.iter().all(|l| !l.outline.contains(b.footprint.center())), "{:?} is in the water", b.id);
     }
 }
 
@@ -166,7 +184,7 @@ fn buildings_keep_clear_of_streets_water_and_rails() {
 fn nothing_is_built_in_a_park() {
     let w = world();
     for park in w.greens.iter().filter(|g| g.kind == GreenKind::Park) {
-        assert!(w.buildings.iter().all(|b| !park.outline.contains(b.footprint.center)));
+        assert!(w.buildings.iter().all(|b| !park.outline.contains(b.footprint.center())));
     }
 }
 

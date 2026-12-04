@@ -140,10 +140,18 @@ fn describe_one(world: &World, object: Object) -> Vec<String> {
 
 fn building(world: &World, b: &Building) -> Vec<String> {
     let ward = world.ward(b.ward).map_or("?", |w| w.name.as_str());
+    let size = b.footprint.rectangle().map_or_else(|| {
+        let shape = match b.footprint {
+            crate::world::Footprint::Triangle(_) => "Triangle",
+            crate::world::Footprint::Quadrilateral(_) => "Irregular",
+            crate::world::Footprint::Rectangle(_) => unreachable!(),
+        };
+        format!("{shape}, {:.0} m²", b.footprint.area())
+    }, |r| format!("{:.0} x {:.0} m", r.length, r.depth));
     vec![
         format!("Building: {}", words(b.usage)),
         format!("Floors: {} ({:.1} m)", b.floors, b.height_m()),
-        format!("Size: {:.0} x {:.0} m", b.footprint.length, b.footprint.depth),
+        format!("Size: {size}"),
         format!("Capacity: {} people", b.capacity),
         format!("Age: {} years", b.age_years),
         format!("Condition: {}", percent(b.condition)),

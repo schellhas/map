@@ -2,21 +2,22 @@
 //! format of saved games.
 //!
 //! ```text
-//! light-map<TAB>1
+//! light-map<TAB>2
 //! bounds<TAB>x<TAB>y<TAB>width<TAB>height
+//! building<TAB>id<TAB>ward<TAB>r,x,y,length,depth,angle<TAB>...
 //! road<TAB>id<TAB>name<TAB>class<TAB>...<TAB>x,y;x,y;...
 //! ```
 
 use super::{
-    Building, City, District, DistrictKind, Green, GreenKind, Id, Junction, Lake, Rail, RailKind, River, Road, RoadClass, Station,
-    StationKind, Surface, Usage, Ward, World, BankKind,
+    BankKind, Building, City, District, DistrictKind, Footprint, Green, GreenKind, Id, Junction, Lake, Rail, RailKind, River, Road,
+    RoadClass, Station, StationKind, Surface, Usage, Ward, World,
 };
 use crate::geom::{Bounds, Point, Polygon, Rect};
 use std::fmt::{self, Display, Write as _};
 use std::str::FromStr;
 
 const MAGIC: &str = "light-map";
-const VERSION: &str = "1";
+const VERSION: &str = "2";
 
 /// A problem in a map file, with the line it was found on (1 is the first line).
 #[derive(Debug, PartialEq, Eq)]
@@ -79,6 +80,18 @@ fn name_of<T: Copy + PartialEq>(table: Table<T>, value: T) -> &'static str {
     table.iter().find(|(_, v)| *v == value).map(|(name, _)| *name).expect("every variant is in its table")
 }
 
+fn footprint(value: &Footprint) -> String {
+    match value {
+        Footprint::Rectangle(rect) => format!("r,{},{},{},{},{}", num(rect.center.x), num(rect.center.y), num(rect.length), num(rect.depth), num(rect.angle)),
+        Footprint::Quadrilateral(points) => format!("q;{}", points.iter().map(|&p| point(p)).collect::<Vec<_>>().join(";")),
+        Footprint::Triangle(points) => format!("t;{};{};{}", point(points[0]), point(points[1]), point(points[2])),
+    }
+}
+
+fn point(p: Point) -> String {
+    format!("{},{}", num(p.x), num(p.y))
+}
+
 // ---- writing ----
 
 /// The world as the text of a map file.
@@ -101,16 +114,11 @@ pub fn write(world: &World) -> String {
         line(&["ward".into(), id(w.id), text(&w.name), id(w.district), points(&w.outline.points)]);
     }
     for b in &world.buildings {
-        let f = b.footprint;
         line(&[
             "building".into(),
             id(b.id),
             id(b.ward),
-            num(f.center.x),
-            num(f.center.y),
-            num(f.length),
-            num(f.depth),
-            num(f.angle),
+            footprint(&b.footprint),
             num(b.floors),
             name_of(USAGES, b.usage).into(),
             num(b.capacity),
@@ -231,21 +239,24 @@ fn points(points: &[Point]) -> String {
 pub fn read(source: &str) -> Result<World, FormatError> {
     let mut lines = source.lines().enumerate().map(|(i, l)| (i + 1, l));
     let (_, header) = lines.next().ok_or(FormatError { line: 1, message: "the file is empty".into() })?;
-    if header.split('\t').collect::<Vec<_>>() != [MAGIC, VERSION] {
-        return Err(FormatError { line: 1, message: format!("not a {MAGIC} file of version {VERSION}") });
+    let Some((magic, version)) = header.split_once('\t') else {
+        return Err(FormatError { line: 1, message: format!("not a {MAGIC} file") });
+    };
+    if magic != MAGIC || !matches!(version, "1" | VERSION) {
+        return Err(FormatError { line: 1, message: format!("not a supported {MAGIC} map") });
     }
     let mut world = World::default();
     for (number, line) in lines.filter(|(_, l)| !l.is_empty()) {
         let mut fields = Fields { number, parts: line.split('\t') };
         let kind = fields.next_raw()?;
-        read_object(&mut world, kind, &mut fields)?;
+        read_object(&mut world, kind, &mut fields, version)?;
         fields.finish()?;
     }
     check_sorted(&world)?;
     Ok(world)
 }
 
-fn read_object(world: &mut World, kind: &str, f: &mut Fields) -> Result<(), FormatError> {
+fn read_object(world: &mut World, kind: &str, f: &mut Fields, version: &str) -> Result<(), FormatError> {
     match kind {
         "bounds" => world.bounds = Bounds::new(f.number()?, f.number()?, f.number()?, f.number()?),
         "city" => world.cities.push(City { id: f.id()?, name: f.text()?, outline: f.polygon()? }),
@@ -254,7 +265,11 @@ fn read_object(world: &mut World, kind: &str, f: &mut Fields) -> Result<(), Form
         "building" => world.buildings.push(Building {
             id: f.id()?,
             ward: f.id()?,
-            footprint: Rect { center: Point::new(f.number()?, f.number()?), length: f.number()?, depth: f.number()?, angle: f.number()? },
+            footprint: if version == "1" {
+                Footprint::Rectangle(Rect { center: Point::new(f.number()?, f.number()?), length: f.number()?, depth: f.number()?, angle: f.number()? })
+            } else {
+                f.footprint()?
+            },
             floors: f.number()?,
             usage: f.choice(USAGES)?,
             capacity: f.number()?,
@@ -358,6 +373,22 @@ struct Fields<'a> {
     parts: std::str::Split<'a, char>,
 }
 
+fn parse_footprint_points(raw: &str, fields: &Fields<'_>) -> Result<Vec<Point>, FormatError> {
+    raw.split(';')
+        .map(|pair| {
+            let (x, y) = pair.split_once(',').ok_or_else(|| fields.error(format!("`{pair}` is not a point")))?;
+            Ok(Point::new(
+                x.parse().map_err(|_| fields.error(format!("`{x}` is not a valid number")))?,
+                y.parse().map_err(|_| fields.error(format!("`{y}` is not a valid number")))?,
+            ))
+        })
+        .collect()
+}
+
+fn parse_numbers<'a>(values: impl Iterator<Item = &'a str>, fields: &Fields<'_>) -> Result<Vec<f32>, FormatError> {
+    values.map(|raw| raw.parse().map_err(|_| fields.error(format!("`{raw}` is not a valid number")))).collect()
+}
+
 impl<'a> Fields<'a> {
     fn error(&self, message: String) -> FormatError {
         FormatError { line: self.number, message }
@@ -377,6 +408,33 @@ impl<'a> Fields<'a> {
     fn number<T: FromStr>(&mut self) -> Result<T, FormatError> {
         let raw = self.next_raw()?;
         raw.parse().map_err(|_| self.error(format!("`{raw}` is not a valid number")))
+    }
+
+    fn footprint(&mut self) -> Result<Footprint, FormatError> {
+        let raw = self.next_raw()?;
+        if let Some(fields) = raw.strip_prefix("r,") {
+            let values = parse_numbers(fields.split(','), self)?;
+            if values.len() != 5 {
+                return Err(self.error("a rectangle footprint needs five numbers".into()));
+            }
+            return Ok(Footprint::Rectangle(Rect {
+                center: Point::new(values[0], values[1]),
+                length: values[2],
+                depth: values[3],
+                angle: values[4],
+            }));
+        }
+        if let Some(points) = raw.strip_prefix("q;") {
+            let points = parse_footprint_points(points, self)?;
+            let points: [Point; 4] = points.try_into().map_err(|_| self.error("a quadrilateral footprint needs four points".into()))?;
+            return Ok(Footprint::Quadrilateral(points));
+        }
+        if let Some(points) = raw.strip_prefix("t;") {
+            let points = parse_footprint_points(points, self)?;
+            let [a, b, c]: [Point; 3] = points.try_into().map_err(|_| self.error("a triangle footprint needs three points".into()))?;
+            return Ok(Footprint::Triangle([a, b, c]));
+        }
+        Err(self.error(format!("unknown footprint shape `{raw}`")))
     }
 
     fn id(&mut self) -> Result<Id, FormatError> {
@@ -433,6 +491,48 @@ mod tests {
         let world = crate::generate(7);
         let text = write(&world);
         assert_eq!(read(&text).expect("a written map can be read"), world);
+    }
+
+    #[test]
+    fn triangular_buildings_survive_a_round_trip() {
+        let mut world = World::new(Bounds::new(0.0, 0.0, 10.0, 10.0));
+        world.buildings.push(Building {
+            id: Id(1),
+            ward: Id(2),
+            footprint: Footprint::Triangle([Point::new(1.0, 1.0), Point::new(5.0, 1.0), Point::new(1.0, 5.0)]),
+            floors: 2,
+            usage: Usage::Housing,
+            capacity: 1,
+            age_years: 10,
+            condition: 0.8,
+            quality: 0.7,
+        });
+        world.buildings.push(Building {
+            id: Id(2),
+            ward: Id(2),
+            footprint: Footprint::Quadrilateral([
+                Point::new(1.0, 6.0),
+                Point::new(4.0, 6.0),
+                Point::new(4.5, 9.0),
+                Point::new(0.5, 9.0),
+            ]),
+            floors: 1,
+            usage: Usage::Housing,
+            capacity: 1,
+            age_years: 10,
+            condition: 0.8,
+            quality: 0.7,
+        });
+        let serialized = write(&world);
+        assert!(serialized.starts_with("light-map\t2\n"));
+        assert_eq!(read(&serialized), Ok(world));
+    }
+
+    #[test]
+    fn version_one_maps_still_load_rectangular_buildings() {
+        let old = "light-map\t1\nbuilding\t1\t2\t5\t5\t4\t4\t0\t2\thousing\t1\t10\t0.5\t0.5\n";
+        let world = read(old).expect("legacy maps remain readable");
+        assert_eq!(world.buildings[0].footprint, Footprint::Rectangle(Rect { center: Point::new(5.0, 5.0), length: 4.0, depth: 4.0, angle: 0.0 }));
     }
 
     #[test]

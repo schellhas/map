@@ -108,6 +108,11 @@ pub struct BlockOverride {
 /// A choice belongs to the field if its middle is this near (in metres).
 const OVERRIDE_MATCH_M: f32 = 1.0;
 
+/// Approximate target lot area for the building-size slider, in square metres.
+pub fn typical_plot_area_m2(value: u32) -> f32 {
+    16.0 * 400.0_f32.powf(value.min(100) as f32 / 100.0)
+}
+
 /// The settings of the automatic filling.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FillParams {
@@ -117,6 +122,8 @@ pub struct FillParams {
     pub density: u32,
     /// 0 (run down, cheap) to 100 (posh, expensive): how the buildings are kept and what the shops cost.
     pub wealth: u32,
+    /// 0 (tiny plots) to 100 (large plots), independent of how fully the area is occupied.
+    pub building_size: u32,
 }
 
 impl FillParams {
@@ -127,7 +134,7 @@ impl FillParams {
 
 impl Default for FillParams {
     fn default() -> Self {
-        Self { zones: Mix::new(&[50, 20, 10, 10, 7, 3]), density: 50, wealth: 50 }
+        Self { zones: Mix::new(&[50, 20, 10, 10, 7, 3]), density: 50, wealth: 50, building_size: 50 }
     }
 }
 
@@ -412,9 +419,13 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 /// How a zone is built at a density and wealth (0 to 1 each).
-fn style(zone: Zone, density: f32, wealth: f32) -> Style<'static> {
-    let plot = (lerp(46.0, 16.0, density), lerp(40.0, 15.0, density));
+fn style(zone: Zone, density: f32, wealth: f32, building_size: u32) -> Style<'static> {
+    // Plot size is independent of density: the player can choose many small or fewer large
+    // buildings at any occupancy level.
+    let plot_area = typical_plot_area_m2(building_size);
+    let side = plot_area.sqrt();
     let scale = zone.plot_factor().sqrt();
+    let plot = (side * scale, side / scale);
     let tallest = 2.0 + density.powf(1.6) * 38.0;
     let floors_hi = (tallest * zone.height_factor()).round().clamp(2.0, 60.0) as u8;
     let floors_lo = (1.0 + density * 3.0).round().clamp(1.0, f32::from(floors_hi)) as u8;
@@ -422,9 +433,9 @@ fn style(zone: Zone, density: f32, wealth: f32) -> Style<'static> {
         occupancy: lerp(0.18, 1.0, density.powf(0.8)),
         floors: (floors_lo, floors_hi),
         plot_m: (plot.0 * scale, plot.1 * scale),
-        cover: (lerp(0.3, 0.8, density), lerp(0.5, 0.98, density)),
+        cover: (lerp(0.3, 0.9, density), lerp(0.5, 1.0, density)),
         age_years: (5 + ((1.0 - wealth) * 40.0) as u16, 30 + ((1.0 - wealth) * 120.0) as u16),
-        park_chance: lerp(0.01, 0.06, wealth) + 0.02 * (1.0 - density),
+        park_chance: lerp(0.04, 0.12, wealth) * (1.0 - density).powf(2.0),
         uses: zone.uses(),
         condition: (0.1 + 0.6 * wealth, 0.45 + 0.55 * wealth),
         quality: (0.05 + 0.6 * wealth, (0.3 + 0.7 * wealth).min(1.0)),
@@ -433,7 +444,7 @@ fn style(zone: Zone, density: f32, wealth: f32) -> Style<'static> {
 
 fn add_buildings(g: &mut Generator, world: &mut World, graph: &Graph, areas: &Areas, zones: &[Zone], fill: &FillParams, overrides: &[BlockOverride]) {
     let (density, wealth) = (fill.density as f32 / 100.0, fill.wealth as f32 / 100.0);
-    let styles: Vec<Style<'static>> = Zone::ALL.iter().map(|&z| style(z, density, wealth)).collect();
+    let styles: Vec<Style<'static>> = Zone::ALL.iter().map(|&z| style(z, density, wealth, fill.building_size)).collect();
     let style_of = |ward: usize| &styles[Zone::ALL.iter().position(|&z| z == zones[ward]).expect("a known zone")];
     let obstacles = Obstacles::new(world);
     let mut rng = Rng::new(g.rng.next_u64());
@@ -473,7 +484,7 @@ mod tests {
     }
 
     fn params(zones: &[u32], density: u32, wealth: u32) -> FillParams {
-        FillParams { zones: Mix::new(zones), density, wealth }
+        FillParams { zones: Mix::new(zones), density, wealth, building_size: 50 }
     }
 
     // ---- graphs built by hand ----
@@ -513,7 +524,7 @@ mod tests {
         assert!(bare.buildings.is_empty() && full.buildings.len() > 10, "{} buildings", full.buildings.len());
         assert_eq!(bare.roads, full.roads);
         assert!(full.buildings.iter().all(|b| {
-            let c = b.footprint.center;
+            let c = b.footprint.center();
             c.x > 100.0 && c.x < 500.0 && c.y > 100.0 && c.y < 500.0
         }), "inside the square");
         assert_eq!(build_manual(&g, bounds, Some(&FillParams::default()), &[], 2).world, build_manual(&g, bounds, Some(&FillParams::default()), &[], 2).world);
@@ -563,8 +574,8 @@ mod tests {
         let w = build_manual(&g, bounds, Some(&fill), &o, 9).world;
         let inside = |b: &Polygon, p: Point| b.contains(p);
         let (first, second) = (Polygon::new(blocks[0].ring.clone()), Polygon::new(blocks[1].ring.clone()));
-        assert!(w.buildings.iter().all(|b| !inside(&first, b.footprint.center)), "nothing in the first field");
-        assert!(w.buildings.iter().any(|b| inside(&second, b.footprint.center)), "the second is filled");
+        assert!(w.buildings.iter().all(|b| !inside(&first, b.footprint.center())), "nothing in the first field");
+        assert!(w.buildings.iter().any(|b| inside(&second, b.footprint.center())), "the second is filled");
     }
 
     #[test]
@@ -674,6 +685,23 @@ mod tests {
     }
 
     #[test]
+    fn maximum_density_keeps_full_occupancy_independent_of_building_size() {
+        let style = style(Zone::Living, 1.0, 0.5, 0);
+        assert_eq!(style.occupancy, 1.0);
+        assert!(style.plot_m.0 * style.plot_m.1 >= 16.0);
+        assert!(style.cover.0 >= 0.9 && style.cover.1 == 1.0);
+        assert_eq!(style.park_chance, 0.0);
+    }
+
+    #[test]
+    fn the_building_size_setting_changes_plot_scale_without_changing_occupancy() {
+        let small = style(Zone::Living, 1.0, 0.5, 0);
+        let large = style(Zone::Living, 1.0, 0.5, 100);
+        assert_eq!(small.occupancy, large.occupancy);
+        assert!(large.plot_m.0 * large.plot_m.1 > small.plot_m.0 * small.plot_m.1 * 100.0);
+    }
+
+    #[test]
     fn a_higher_density_means_more_and_taller_buildings() {
         let n = network(8, 100.0);
         let counts: Vec<(usize, f32)> = [0, 35, 70, 100].iter().map(|&d| stats(&build(&n, Some(&params(&[50, 20, 10, 10, 7, 3], d, 50)), 8))).collect();
@@ -702,8 +730,8 @@ mod tests {
             let w = build_world(&n, Some(&params(&[40, 30, 10, 10, 5, 5], density, 50)), seed);
             for (i, a) in w.buildings.iter().enumerate() {
                 for b in &w.buildings[i + 1..] {
-                    if a.footprint.center.distance(b.footprint.center) < 150.0 {
-                        assert!(!a.footprint.overlaps(&b.footprint), "seed {seed}: {:?} overlaps {:?}", a.id, b.id);
+                    if a.footprint.center().distance(b.footprint.center()) < 150.0 {
+                        assert!(!a.footprint.overlaps(b.footprint), "seed {seed}: {:?} overlaps {:?}", a.id, b.id);
                     }
                 }
                 for corner in a.footprint.corners() {

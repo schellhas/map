@@ -103,15 +103,14 @@ fn auto_screenshot(seed: u64, file: &Path, options: &[&str]) -> Result<(), Box<d
     screenshot(&world, file, None)
 }
 
-/// Paints the manual map creator as the player sees it: Map Creator is the fourth entry of the main
-/// menu and Manual the first of that.
+/// Paints the unified map creator as the player sees it: Map Creator is the fourth entry of the main
+/// menu and opens the editor directly.
 fn manual_screenshot(seed: u64, file: &Path, options: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let font = if options.contains(&"mono") { FontChoice::Mono } else { FontChoice::Pixel };
     let (width, height) = (SCREENSHOT_WIDTH_PX as f32, SCREENSHOT_HEIGHT_PX as f32);
     let store = MapStore::new(std::env::temp_dir().join("oberbefehlshaber-screenshots"));
     let mut shell = Shell::new(seed, Settings { font, ..Settings::default() }, store, width, height);
     (0..3).for_each(|_| shell.key(Key::Down));
-    shell.key(Key::Enter);
     shell.key(Key::Enter);
     png::save(&shell.draw(), SCREENSHOT_WIDTH_PX, SCREENSHOT_HEIGHT_PX, font, file)
 }

@@ -34,7 +34,7 @@ State at the end of the last session. Everything below is committed and pushed; 
    `src/list.rs`, `src/backend/ttf.rs`): font (pixel / DejaVu Sans Mono) and resolution as
    drop-downs, fps limit as a slider with an Unlimited switch, fullscreen and show fps as switches;
    saved to a text file. Not checked in a real
-   window yet (only headless screenshots and tests). Next: the map editor.
+   window yet (only headless screenshots and tests).
 5. Later: bridges, ramps for the motorway, one-way streets, crosswalks and signals.
 
 ## Map creator
@@ -43,16 +43,23 @@ Built and tested: `src/creator/` (`mix` sliders that add up to 100, `points`, `d
 the graph randomizer, `fill` = streets / districts / wards / automatic buildings with zone mix,
 density and wealth, `store` = save / load / list / rename / delete), the page architecture
 (`src/pages/`: main menu, settings, map picker, my maps, map actions, name dialog, confirm, notice,
-creator menu, the auto editor with preview and street selection, "coming soon") and the shell as a
-stack of pages. `Building` has a `quality` field (shabby to posh).
+creator editor and legacy auto editor) and the shell as a stack of pages. `Building` has a `quality` field (shabby to posh).
 
-Next: the **Manual** and **Hybrid** creators (they exist as menu entries and say "Coming soon"; Edit
-of a saved map goes to Hybrid). Ideas: curved streets and a "curviness" setting, water and land cover
-in the creator, edge editing (class, delete) by the click that already selects a street, node
-dragging, undo, a bigger font for the preview panel, scrolling lists instead of pages.
+The Map Creator now opens the single graph editor directly; Auto, Manual and Hybrid are no longer
+separate player-facing modes. The editor combines hand-built streets with automatic field filling,
+shows a live edge-drag preview and labels every edge with its length. Saved maps can be played,
+renamed and deleted through My maps; editing saved maps is not offered because the saved world format
+does not retain the editable source graph. Possible later improvements: curved streets, water and
+land cover, node dragging, undo, a bigger preview-panel font, and scrolling lists.
 
-## Manual map creator (started)
+## Unified map creator
 
-The player decided to build the street network by hand (the random graph of Auto looked like a spider
-web). The full specification, the decisions, the architecture and the step list with its state are in
-**docs/MANUAL_CREATOR.md**. Work goes in small steps, each committed and pushed on its own.
+The full specification, decisions, architecture and work log are in **docs/MANUAL_CREATOR.md**.
+The main-menu Map Creator entry opens the graph editor directly; its Fields page provides automatic
+zoning/building fill. Edge previews update while dragging, and committed edges show their length.
+Building placement includes viable lots from 8 m², supports 4 x 4 m lots with an 8 m² footprint,
+and requires a full building side to face a nearby street. Density controls occupancy while a separate
+size slider controls typical lot area (about 16 to 6,400 m²). Triangles can fit acute corners, and
+skewed quadrilaterals vary the building shapes. The Fields page's Map appearance switch shows the
+street-visible game map faded beneath its grid and controls. Saved maps use format version 2 for
+polygonal footprints; version 1 rectangle maps remain readable.

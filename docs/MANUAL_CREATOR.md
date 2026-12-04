@@ -41,11 +41,14 @@ Fields (the blocks between the streets):
 - **Shift + left click** selects several; they can then all be given the same attributes.
 - Filling them with buildings is automatic (manual filling comes later).
 
-## The three creator modes (context)
+## Creator direction
 
-Manual (this document), Auto (built: `src/pages/auto.rs`, a random graph; the player found it looked
-like a spider web and decided to build the network by hand instead) and Hybrid (automatic and then by
-hand; later). In Manual and Hybrid the automatic features of Auto are not mixed in unasked.
+There is one Map Creator entry in the main menu, and it opens this graph editor directly. The graph
+is built by hand; enclosed fields can then be filled automatically in the Fields page. Auto and
+Hybrid are not separate player-facing modes. The older automatic network editor remains in the code
+for now but is no longer reachable through the application UI. Saved maps can be played, renamed and
+deleted from the editor's My maps page; editing a saved world is not offered because the saved format
+does not retain the editable source graph.
 
 ## Decisions, assumptions and open questions
 
@@ -123,7 +126,7 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 | S6 | selection (click, shift) and edge properties panel | done |
 | S7a | fields found from the graph (`creator/blocks.rs`) | done |
 | S7b | zone per field in the automatic filling (`fill.rs` overrides) | done |
-| S7c | fields page: select (click, Shift), set zone, density / wealth, fill, save (`pages/fields.rs`) | done |
+| S7c | fields page: select (click, Shift), set zone, density / building size / wealth, game-style preview, fill, save (`pages/fields.rs`) | done |
 
 ## How to continue (for a later session)
 
@@ -147,13 +150,18 @@ Each step: code + tests + this file updated + `cargo test` + `cargo clippy --all
 
 ## State at the end of the planned steps
 
-All steps S0 to S7c are done. Possible next work (nothing of it asked for yet): curved edges (the
+All steps S0 to S7c are done. The main menu now opens this unified editor directly; edge previews
+redraw as the cursor moves, and each edge has a length label in metres (kilometres from 1 km). The
+editor also provides a My maps button. In Fields, Map appearance toggles a faded game-style map,
+including roads, under the grid and field controls. Density controls occupancy while Building size
+independently sets typical plot area (about 16 to 6,400 m²). Buildings require a full side facing a
+nearby street; acute corners may receive triangular footprints. Saved worlds use format version 2
+for polygonal footprints while version 1 rectangular saves remain readable. Possible next work (nothing of it asked for yet): curved edges (the
 player said they will come); creating a node and an edge when an edge is dragged onto empty space; a
 confirmation before leaving with unsaved work; loading a saved map back into the manual editor (the
 map file holds the world, not the graph, so this needs the graph to be stored too -- e.g. a `graph`
 section in the map file); undo / redo; moving a node by dragging; more edge properties (speed limit,
-sidewalks, bike lane, parking: `Road` has them); manual filling of fields (the player said: later);
-Hybrid mode (Edit of a saved map goes there).
+sidewalks, bike lane, parking: `Road` has them).
 
 - S7b: `creator/fill.rs`: `BlockChoice` {Zone(z), Empty}, `BlockOverride {at, choice}` (a field is found
   by its middle within 1 m), `build_manual(graph, bounds, fill, overrides, seed)`. A chosen zone uses

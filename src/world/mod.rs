@@ -12,7 +12,7 @@ mod river;
 mod road;
 
 pub use area::{AreaLevel, City, District, DistrictKind, Ward};
-pub use building::{Building, Usage, FLOOR_HEIGHT_M};
+pub use building::{Building, Footprint, Usage, FLOOR_HEIGHT_M};
 pub use green::{Green, GreenKind};
 pub use id::{Id, IdGen};
 pub use junction::Junction;

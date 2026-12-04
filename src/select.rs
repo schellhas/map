@@ -242,7 +242,7 @@ mod tests {
     fn clicking_a_building_picks_it() {
         let w = world();
         let b = &w.buildings[10];
-        assert_eq!(pick(&w, b.footprint.center, 1.0, AreaLevel::Ward), Some(Object::Building(b.id)));
+        assert_eq!(pick(&w, b.footprint.center(), 1.0, AreaLevel::Ward), Some(Object::Building(b.id)));
     }
 
     /// A point beyond the edge of the map: nothing is there.
@@ -272,8 +272,8 @@ mod tests {
     fn streets_and_buildings_are_picked_close_up_only() {
         let w = world();
         let b = &w.buildings[10];
-        assert_eq!(pick(&w, b.footprint.center, 1.0, AreaLevel::Ward), Some(Object::Building(b.id)));
-        let zoomed_out = pick(&w, b.footprint.center, 1.0, AreaLevel::District);
+        assert_eq!(pick(&w, b.footprint.center(), 1.0, AreaLevel::Ward), Some(Object::Building(b.id)));
+        let zoomed_out = pick(&w, b.footprint.center(), 1.0, AreaLevel::District);
         assert!(matches!(zoomed_out, Some(Object::District(_))), "{zoomed_out:?}");
     }
 

@@ -344,7 +344,7 @@ mod tests {
     fn a_click_on_a_building_selects_it() {
         let mut g = close_up();
         let b = g.world.buildings[0].clone();
-        click_at(&mut g, b.footprint.center, false);
+        click_at(&mut g, b.footprint.center(), false);
         assert_eq!(g.selection.iter().copied().collect::<Vec<_>>(), vec![Object::Building(b.id)]);
     }
 
@@ -352,10 +352,10 @@ mod tests {
     fn shift_click_adds_and_removes() {
         let mut g = close_up();
         let (a, b) = (g.world.buildings[0].clone(), g.world.buildings[1].clone());
-        click_at(&mut g, a.footprint.center, false);
-        click_at(&mut g, b.footprint.center, true);
+        click_at(&mut g, a.footprint.center(), false);
+        click_at(&mut g, b.footprint.center(), true);
         assert_eq!(g.selection.len(), 2);
-        click_at(&mut g, a.footprint.center, true);
+        click_at(&mut g, a.footprint.center(), true);
         assert_eq!(g.selection.iter().copied().collect::<Vec<_>>(), vec![Object::Building(b.id)]);
     }
 
@@ -363,7 +363,7 @@ mod tests {
     fn a_click_on_empty_ground_clears_but_shift_click_keeps() {
         let mut g = close_up();
         let b = g.world.buildings[0].clone();
-        click_at(&mut g, b.footprint.center, false);
+        click_at(&mut g, b.footprint.center(), false);
         // Beyond the edge of the map there is nothing to pick.
         let nowhere = Point::new(-60.0, -60.0);
         g.show(Bounds::new(-200.0, -200.0, 400.0, 300.0));
@@ -429,7 +429,7 @@ mod tests {
     fn escape_clears_the_selection() {
         let mut g = close_up();
         let b = g.world.buildings[0].clone();
-        click_at(&mut g, b.footprint.center, false);
+        click_at(&mut g, b.footprint.center(), false);
         g.key(Key::Escape);
         assert!(g.selection.is_empty());
     }
@@ -486,7 +486,7 @@ mod tests {
         let mut g = close_up();
         let b = g.world.buildings[0].clone();
         assert!(!g.draw().iter().any(|i| matches!(i, Item::Text { role: crate::theme::Role::PanelText, .. })));
-        click_at(&mut g, b.footprint.center, false);
+        click_at(&mut g, b.footprint.center(), false);
         assert!(g.draw().iter().any(|i| matches!(i, Item::Text { text, .. } if text.starts_with("Building: "))));
     }
 

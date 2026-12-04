@@ -120,48 +120,27 @@ your own maps. Every screen is a page in `src/pages`; the shell keeps a stack of
 back one page).
 
 Your maps live in `~/.local/share/oberbefehlshaber/maps` (or under `$XDG_DATA_HOME`), one text file
-per map (`src/world/format.rs`). **Map Creator > My maps** lists them and lets you play, rename and
-delete them (deleting asks first). Names may hold letters, digits, spaces and `- _ . ( )`.
+per map (`src/world/format.rs`). The unified Map Creator has a **My maps** button for playing, renaming
+and deleting saved maps. Names may hold letters, digits, spaces and `- _ . ( )`.
 
 ### The map creator
 
-Three ways to make a map: **Manual** (by hand), **Auto** (by settings) and **Hybrid** (automatic and
-then by hand). Auto is built; Manual and Hybrid show "Coming soon", and so does *Edit* of a saved map
-(that is the hybrid creator's job).
+Selecting **Map Creator** opens the single editor directly. Build the street network by hand in a
+graph view (nodes and edges, not the in-game appearance); the design decisions and work log are in
+`docs/MANUAL_CREATOR.md`. Left-clicking empty space adds a node. Dragging from one node to another
+shows a live preview line and creates the street on release (dragging the same pair again removes it).
+Each street edge displays its length in metres, or kilometres for lengths of 1 km or more. Click an
+edge or node to select it; Shift adds to the selection. A quick second click on a node or Backspace /
+Delete removes the selection. The panel sets the grid (1 m to 512 m, snap on or off), and the class
+(alley, street, avenue, highway), lanes (1 to 8) and one-way status of selected streets. **Fields >**
+shows enclosed fields: select them, give them a zone or leave them empty, and independently set
+occupancy density, building size and wealth. High density can mean many small or many large buildings;
+the size slider controls typical plot area (about 16 to 6,400 m²). Buildings need a full side facing
+a nearby street, and acute corners may receive triangular buildings. The **Map appearance** switch
+shows the game-style map, including roads, faded beneath the grid and field controls.
 
-**Manual** builds the street network by hand, in a graph view (nodes and edges, not the look of the
-game); the full spec, the decisions and the work log are in `docs/MANUAL_CREATOR.md`. Left click on
-empty space adds a node; dragging from a node to another makes the street (again: removes it); a click
-selects a node or street (Shift adds); a quick second click on a node, or Backspace / Delete, removes
-the selection. The panel sets the grid (1 m to 512 m, snap on or off), and the class (alley, street,
-avenue, highway), lanes (1 to 8) and one-way of all selected streets at once. "Fields >" shows the
-fields the streets enclose: select them, give them a zone or leave them empty, set density and wealth,
-fill the rest automatically, and save.
-
-**Auto** has two steps, with the settings on the left and the map on the right (zoom with the wheel,
-drag to move, click a street to select it):
-
-1. *Network*: the streets as a graph, nodes are junctions and edges are streets.
-   - **Map size** and **density** (junctions per km2).
-   - **Roads per junction**: how many percent of the junctions have 1, 2, 3, 4, 5 or 6+ roads. The
-     six sliders always add up to 100 %: moving one moves the others in proportion.
-   - **Right angles**: how many percent of the junctions with two to four roads have a right angle
-     between two of their streets.
-   - The panel shows what the network is really like (junctions, right angles, roads) next to what
-     was asked for: very high shares of right angles reach a limit of the geometry (about 80 %).
-   - Method: Poisson-disk points, Delaunay edges (they never cross), the shortest connection of all
-     points, edges added until the junctions have their roads, then junctions are moved so that the
-     wanted share has a right angle (`src/creator/network.rs`).
-2. *Buildings*: the blocks between the streets are filled automatically.
-   - **Zones**: Living, Commercial, Office, Industry, Services, Culture, as shares that add up to
-     100 % of the area (clusters of wards, balanced to the shares).
-   - **Density** from very scarce (open country) to super dense (the tightest city), and **Wealth**
-     from run down to posh: one setting each; it decides condition, age, parks and the `quality` of
-     the buildings (what shops cost).
-   - *New fill* makes another arrangement; *< Network* goes back to the streets.
-
-*Save map* asks for a name (the next free one is suggested). The streets are the same with and
-without the buildings, so you can go back and forth.
+*Save map* asks for a name (the next free one is suggested). Saved maps can be opened from **My maps**
+inside the editor or played from Singleplayer and Sandbox.
 
 ### Settings (as implemented)
 

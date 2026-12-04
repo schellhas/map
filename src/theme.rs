@@ -51,6 +51,10 @@ pub enum Role {
     GraphEdge,
     /// The line that is dragged from a node to make an edge.
     GraphDraft,
+    /// A dark translucent veil that leaves the real-map preview visible behind the editor overlay.
+    MapPreviewDim,
+    /// Grid lines drawn over the faded real-map preview.
+    MapPreviewGrid,
 }
 
 /// Red, green, blue, alpha.
@@ -117,5 +121,7 @@ pub fn color(role: Role) -> Color {
         Role::GridLine => rgb(34, 44, 62),
         Role::GraphEdge => rgb(150, 172, 206),
         Role::GraphDraft => rgb(236, 226, 120),
+        Role::MapPreviewDim => Color(0, 0, 0, 120),
+        Role::MapPreviewGrid => Color(190, 205, 225, 210),
     }
 }

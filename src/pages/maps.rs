@@ -3,7 +3,6 @@
 
 use super::dialogs::{Confirm, NameDialog};
 use super::play::Play;
-use super::soon::Soon;
 use super::{list_click, list_key, Chosen, Context, Dirty, Page, Transition};
 use crate::draw::{DrawList, Item};
 use crate::font;
@@ -296,7 +295,7 @@ impl Page for MyMaps {
     fn draw(&self, ctx: &Context) -> DrawList {
         let mut list = self.list.draw();
         if self.maps.names.is_empty() {
-            list.push(note_below(&self.list, ctx, "No maps yet. Make one with Map Creator > Auto.", Role::TextDim));
+            list.push(note_below(&self.list, ctx, "No maps yet. Make one with Map Creator.", Role::TextDim));
         }
         list
     }
@@ -308,7 +307,7 @@ impl Page for MyMaps {
 
 // ---- what to do with one map ----
 
-const ACTIONS: [&str; 5] = ["Play", "Edit", "Rename", "Delete", "Back"];
+const ACTIONS: [&str; 4] = ["Play", "Rename", "Delete", "Back"];
 
 pub struct MapActions {
     name: String,
@@ -334,8 +333,6 @@ impl MapActions {
                     Transition::Stay
                 }
             },
-            // Changing a map by hand is the job of the hybrid and the manual creator.
-            "Edit" => Transition::Push(Box::new(Soon::new("Hybrid creator"))),
             "Rename" => Transition::Push(Box::new(NameDialog::rename(ctx, &self.name))),
             "Delete" => Transition::Push(Box::new(Confirm::delete_map(ctx, &self.name))),
             _ => Transition::Pop(1),
@@ -492,15 +489,15 @@ mod tests {
         let at = mine.list.center_of(0);
         assert!(matches!(click(&mut mine, &mut ctx, at), Transition::Push(_)));
         let page = MapActions::new(&ctx, "Town");
-        assert_eq!(texts(&page.draw(&ctx)), ["Town", "Play", "Edit", "Rename", "Delete", "Back"]);
+        assert_eq!(texts(&page.draw(&ctx)), ["Town", "Play", "Rename", "Delete", "Back"]);
     }
 
     #[test]
-    fn the_actions_play_edit_rename_delete_and_back() {
+    fn the_actions_play_rename_delete_and_back() {
         let (_t, mut ctx) = context("do");
         ctx.store.save("Town", &world(), false).unwrap();
         let mut page = MapActions::new(&ctx, "Town");
-        for (index, expect_push) in [(0, true), (1, true), (2, true), (3, true), (4, false)] {
+        for (index, expect_push) in [(0, true), (1, true), (2, true), (3, false)] {
             let at = page.list.center_of(index);
             let t = click(&mut page, &mut ctx, at);
             assert_eq!(matches!(t, Transition::Push(_)), expect_push, "action {index}");

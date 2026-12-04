@@ -1,6 +1,6 @@
 //! The main menu.
 
-use super::creator::CreatorMenu;
+use super::manual::ManualEditor;
 use super::maps::{MapPicker, PickerPurpose};
 use super::settings_page::SettingsPage;
 use super::soon::Soon;
@@ -26,7 +26,7 @@ impl MainMenu {
             Entry::Singleplayer => Transition::Push(Box::new(MapPicker::new(ctx, PickerPurpose::Singleplayer))),
             Entry::Sandbox => Transition::Push(Box::new(MapPicker::new(ctx, PickerPurpose::Sandbox))),
             Entry::Multiplayer => Transition::Push(Box::new(Soon::new(entry.label()))),
-            Entry::MapCreator => Transition::Push(Box::new(CreatorMenu::new(ctx))),
+            Entry::MapCreator => Transition::Push(Box::new(ManualEditor::new(ctx))),
             Entry::Settings => Transition::Push(Box::new(SettingsPage::new(ctx))),
             Entry::Quit => Transition::Quit,
         }

@@ -56,7 +56,9 @@ const N_BACK: usize = N_SAVE + 1;
 const B_ZONE_0: usize = 0;
 const B_DENSITY: usize = Zone::ALL.len();
 const B_DENSITY_WORD: usize = B_DENSITY + 1;
-const B_WEALTH: usize = B_DENSITY_WORD + 1;
+const B_BUILDING_SIZE: usize = B_DENSITY_WORD + 1;
+const B_BUILDING_SIZE_WORD: usize = B_BUILDING_SIZE + 1;
+const B_WEALTH: usize = B_BUILDING_SIZE_WORD + 1;
 const B_WEALTH_WORD: usize = B_WEALTH + 1;
 const B_REROLL: usize = B_WEALTH_WORD + 1;
 const B_INFO_COUNT: usize = B_REROLL + 1;
@@ -204,6 +206,8 @@ impl AutoEditor {
                     FormEntry::Heading("Character".into()),
                     FormEntry::Row(Row::new("Density", Control::Slider { min: 0, max: 100, step: 1, value: fill.density, suffix: "" })),
                     FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
+                    FormEntry::Row(Row::new("Building size", Control::Slider { min: 0, max: 100, step: 1, value: fill.building_size, suffix: "" })),
+                    FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
                     FormEntry::Row(Row::new("Wealth", Control::Slider { min: 0, max: 100, step: 1, value: fill.wealth, suffix: "" })),
                     FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
                     FormEntry::Row(Row::new("New fill", Control::Button)),
@@ -232,6 +236,7 @@ impl AutoEditor {
             }
             Stage::Buildings => {
                 self.form.set_info(B_DENSITY_WORD, word(&DENSITY_WORDS, self.fill.density));
+                self.form.set_info(B_BUILDING_SIZE_WORD, &format!("{:.0} m² per plot", crate::creator::fill::typical_plot_area_m2(self.fill.building_size)));
                 self.form.set_info(B_WEALTH_WORD, word(&WEALTH_WORDS, self.fill.wealth));
                 self.form.set_info(B_INFO_COUNT, &self.world().buildings.len().to_string());
                 let shares: Vec<String> = self.built.zone_shares.iter().map(|s| format!("{:.0}", s * 100.0)).collect();
@@ -290,6 +295,11 @@ impl AutoEditor {
                 B_DENSITY => {
                     if let Control::Slider { value, .. } = self.form.row(row).control {
                         self.fill.density = value;
+                    }
+                }
+                B_BUILDING_SIZE => {
+                    if let Control::Slider { value, .. } = self.form.row(row).control {
+                        self.fill.building_size = value;
                     }
                 }
                 B_WEALTH => {

@@ -3,7 +3,6 @@
 //! page returns. Pages have no window, like the rest of the game.
 
 mod auto;
-mod creator;
 mod dialogs;
 mod fields;
 mod manual;

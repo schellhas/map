@@ -273,19 +273,17 @@ mod tests {
         assert!(has(&s, "Coming soon"));
         s.key(Key::Escape);
         click_text(&mut s, "Map Creator");
-        click_text(&mut s, "Hybrid");
-        assert!(has(&s, "Coming soon"));
+        assert!(has(&s, "Grid size"), "the single creator opens directly");
         s.key(Key::Escape);
-        assert!(has(&s, "Map Creator"), "back in the creator menu after Hybrid");
+        assert!(has(&s, "Oberbefehlshaber"), "back in the main menu");
     }
 
     #[test]
     fn manual_opens_the_graph_editor_and_back_returns() {
         let (_t, mut s) = shell("manual");
         click_text(&mut s, "Map Creator");
-        click_text(&mut s, "Manual");
-        assert!(has(&s, "Manual") && has(&s, "Grid size") && has(&s, "Grid snap"), "{:?}", texts(&s));
-        assert_eq!(s.depth(), 3);
+        assert!(has(&s, "Map Creator") && has(&s, "Grid size") && has(&s, "Grid snap"), "{:?}", texts(&s));
+        assert_eq!(s.depth(), 2);
         click_text(&mut s, "Back");
         assert!(has(&s, "Map Creator"));
     }
@@ -294,9 +292,8 @@ mod tests {
     fn the_manual_creator_leads_from_the_graph_to_the_fields_and_back() {
         let (_t, mut s) = shell("fields");
         click_text(&mut s, "Map Creator");
-        click_text(&mut s, "Manual");
         click_text(&mut s, "Fields >");
-        assert_eq!(s.depth(), 4);
+        assert_eq!(s.depth(), 3);
         for wanted in ["Fields", "Zone", "Density", "Wealth", "Fill buildings", "Save map"] {
             assert!(has(&s, wanted), "no {wanted}: {:?}", texts(&s));
         }
@@ -305,19 +302,21 @@ mod tests {
     }
 
     #[test]
-    fn the_creator_menu_has_the_three_ways_to_make_a_map() {
+    fn map_creator_opens_the_unified_editor_directly() {
         let (_t, mut s) = shell("creator");
         click_text(&mut s, "Map Creator");
-        assert_eq!(&texts(&s)[..6], ["Map Creator", "Manual", "Auto", "Hybrid", "My maps", "Back"]);
-        click_text(&mut s, "Back");
-        assert_eq!(s.depth(), 1);
+        assert!(has(&s, "Grid size"));
+        assert!(has(&s, "Fields >"));
+        assert!(has(&s, "My maps"));
+        assert!(!has(&s, "Auto"));
+        assert!(!has(&s, "Hybrid"));
+        assert_eq!(s.depth(), 2);
     }
 
-    /// Makes a map with the automatic creator and saves it under a name.
+    /// Saves a map from the unified creator under a name.
     fn make_map(s: &mut Shell, name: &str) {
         click_text(s, "Map Creator");
-        click_text(s, "Auto");
-        assert!(has(s, "Auto: network"));
+        click_text(s, "Fields >");
         click_text(s, "Save map");
         assert!(has(s, "Save map") && has(s, "OK"), "the name dialog");
         for _ in 0..50 {
@@ -327,14 +326,14 @@ mod tests {
         s.key(Key::Enter);
         assert!(texts(s).iter().any(|t| t.starts_with("Saved as")), "{:?}", texts(s));
         s.key(Key::Enter);
-        assert!(has(s, "Auto: network"), "back in the editor");
+        assert!(has(s, "Fields"), "back in the fields editor");
         s.key(Key::Escape);
         s.key(Key::Escape);
         assert_eq!(s.depth(), 1, "back in the main menu");
     }
 
     #[test]
-    fn a_map_made_by_the_auto_creator_can_be_saved_found_played_renamed_and_deleted() {
+    fn a_map_made_by_the_unified_creator_can_be_saved_found_played_renamed_and_deleted() {
         let (_t, mut s) = shell("maps");
         make_map(&mut s, "Valley");
 
@@ -350,7 +349,7 @@ mod tests {
         click_text(&mut s, "Map Creator");
         click_text(&mut s, "My maps");
         click_text(&mut s, "Valley");
-        assert_eq!(&texts(&s)[..6], ["Valley", "Play", "Edit", "Rename", "Delete", "Back"]);
+        assert_eq!(&texts(&s)[..5], ["Valley", "Play", "Rename", "Delete", "Back"]);
         click_text(&mut s, "Rename");
         for _ in 0..50 {
             s.key(Key::Backspace);
@@ -373,7 +372,7 @@ mod tests {
         let (_t, mut s) = shell("twice");
         make_map(&mut s, "Twin");
         click_text(&mut s, "Map Creator");
-        click_text(&mut s, "Auto");
+        click_text(&mut s, "Fields >");
         click_text(&mut s, "Save map");
         for _ in 0..50 {
             s.key(Key::Backspace);
@@ -383,23 +382,17 @@ mod tests {
         assert!(texts(&s).iter().any(|t| t.contains("exists already")), "{:?}", texts(&s));
         assert!(has(&s, "OK"), "still in the dialog");
         click_text(&mut s, "Cancel");
-        assert!(has(&s, "Auto: network"), "back in the editor, the map is not lost");
+        assert!(has(&s, "Fields"), "back in the editor, the map is not lost");
     }
 
     #[test]
-    fn the_auto_editor_works_through_both_steps_and_the_buttons_of_the_panel() {
+    fn the_unified_creator_keeps_existing_maps_accessible() {
         let (_t, mut s) = shell("editor");
         click_text(&mut s, "Map Creator");
-        click_text(&mut s, "Auto");
-        click_text(&mut s, "New layout");
-        assert!(has(&s, "Auto: network"));
-        click_text(&mut s, "Buildings >");
-        assert!(has(&s, "Auto: buildings") && has(&s, "Living"));
-        click_text(&mut s, "New fill");
-        click_text(&mut s, "< Network");
-        assert!(has(&s, "Auto: network"));
+        click_text(&mut s, "My maps");
+        assert!(has(&s, "My maps"));
         click_text(&mut s, "Back");
-        assert!(has(&s, "Map Creator"));
+        assert!(has(&s, "Grid size"), "return to the same creator page");
     }
 
     #[test]

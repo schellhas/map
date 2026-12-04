@@ -5,13 +5,15 @@
 //! tools: a click on empty space adds a node, dragging from a node to another makes the edge or, if
 //! it is there, removes it, a double click on a node removes it) and S6 (selection: a click on a node
 //! or an edge selects it, Shift adds to the selection; the panel changes class, lanes and one-way of
-//! all selected edges at once; Backspace / Delete removes the selection). The fields and the automatic
-//! filling come in S7.
+//! all selected edges at once; Backspace / Delete removes the selection). The Fields page supports
+//! zone overrides and automatic building fill (S7).
 
+use super::maps::MyMaps;
 use super::{preview_area, side_panel, Context, Dirty, Page, Transition};
 use crate::creator::edit_graph::{EdgeId, EdgeProps, EditGraph, NodeId, Toggled, MAX_LANES};
 use crate::creator::grid::{self, DEFAULT_SIZE_INDEX, SIZES_M};
 use crate::draw::{DrawList, Item};
+use crate::font;
 use crate::form::{Control, Entry as FormEntry, Form, FormStyle, Outcome, Row};
 use crate::game::{Button, Key};
 use crate::geom::{Bounds, Point};
@@ -48,7 +50,8 @@ const R_LANES: usize = 8;
 const R_ONE_WAY: usize = 9;
 const R_DELETE: usize = 10;
 const R_FIELDS: usize = 11;
-const R_BACK: usize = 12;
+const R_MY_MAPS: usize = 12;
+const R_BACK: usize = 13;
 
 /// A thing that is selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,9 +117,10 @@ impl ManualEditor {
             FormEntry::Row(Row::new("Delete selected", Control::Button)),
             FormEntry::Heading("Next".into()),
             FormEntry::Row(Row::new("Fields >", Control::Button)),
+            FormEntry::Row(Row::new("My maps", Control::Button)),
             FormEntry::Row(Row::new("Back", Control::Button)),
         ];
-        Form::new("Manual", entries, side_panel(ctx), FormStyle::PANEL)
+        Form::new("Map Creator", entries, side_panel(ctx), FormStyle::PANEL)
     }
 
     /// Writes the counts into the panel, and allows the map size only while nothing is drawn.
@@ -242,7 +246,8 @@ impl ManualEditor {
             }
             Outcome::Changed(row @ (R_CLASS | R_LANES | R_ONE_WAY)) => self.change_selected(row),
             Outcome::Pressed(R_DELETE) => self.delete_selection(),
-            Outcome::Pressed(R_FIELDS) => return Transition::Push(Box::new(super::fields::FieldsEditor::new(ctx, self.graph.clone(), self.bounds))),
+            Outcome::Pressed(R_FIELDS) => return Transition::Push(Box::new(super::fields::FieldsEditor::with_grid(ctx, self.graph.clone(), self.bounds, self.grid_size_m()))),
+            Outcome::Pressed(R_MY_MAPS) => return Transition::Push(Box::new(MyMaps::new(ctx))),
             Outcome::Pressed(R_BACK) => return Transition::Pop(1),
             _ => {}
         }
@@ -354,6 +359,22 @@ impl ManualEditor {
         list.push(Item::Line { points: vec![self.view.to_screen(from.pos), to], role: Role::GraphDraft, width_px: 2.0, closed: false });
     }
 
+    fn draw_edge_lengths(&self, list: &mut DrawList) {
+        for edge in self.graph.edges() {
+            let Some((a, b)) = self.graph.ends(edge) else { continue };
+            let length_m = a.distance(b);
+            let text = if length_m >= 1000.0 { format!("{:.1} km", length_m / 1000.0) } else { format!("{length_m:.0} m") };
+            let scale = 1;
+            let width = font::text_width(&text, scale) as f32;
+            let height = font::text_height(scale) as f32;
+            let midpoint = self.view.to_screen(Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5));
+            let pos = Point::new(midpoint.x - width * 0.5, midpoint.y - height * 0.5);
+            let plate = Bounds::new(pos.x - 2.0, pos.y - 1.0, width + 4.0, height + 2.0);
+            list.push(Item::Fill { points: plate.to_polygon().points, role: Role::LabelPlate });
+            list.push(Item::Text { pos, text, role: Role::Label, scale });
+        }
+    }
+
     fn draw_graph(&self, list: &mut DrawList) {
         for e in self.graph.edges() {
             if let Some((a, b)) = self.graph.ends(e) {
@@ -383,6 +404,10 @@ impl Page for ManualEditor {
         if let Some(from) = self.panning_from {
             self.view.pan(ctx.cursor.x - from.x, ctx.cursor.y - from.y);
             self.panning_from = Some(ctx.cursor);
+            self.dirty.mark();
+            return Transition::Stay;
+        }
+        if self.dragging_from.is_some() {
             self.dirty.mark();
             return Transition::Stay;
         }
@@ -472,6 +497,7 @@ impl Page for ManualEditor {
         let mut list = DrawList::new();
         self.draw_grid(&mut list);
         self.draw_graph(&mut list);
+        self.draw_edge_lengths(&mut list);
         self.draw_draft(&mut list, ctx.cursor);
         list.push(Item::Fill { points: side_panel(ctx).to_polygon().points, role: Role::Panel });
         list.extend(self.form.draw());
@@ -525,7 +551,7 @@ mod tests {
         let ctx = context();
         let editor = ManualEditor::with_graph(&ctx, small_graph(), 1);
         let t = texts(&editor.draw(&ctx));
-        for wanted in ["Manual", "Map size", "Medium 2 x 1.5 km", "Grid size", "20 m", "Grid snap", "On", "Nodes", "4", "Edges", "3", "Back"] {
+        for wanted in ["Map Creator", "Map size", "Medium 2 x 1.5 km", "Grid size", "20 m", "Grid snap", "On", "Nodes", "4", "Edges", "3", "Back"] {
             assert!(t.iter().any(|x| x == wanted), "no {wanted}: {t:?}");
         }
     }
@@ -536,6 +562,7 @@ mod tests {
         let editor = ManualEditor::with_graph(&ctx, small_graph(), 1);
         let list = editor.draw(&ctx);
         assert_eq!(count(&list, Role::Node), 4);
+        assert_eq!(list.iter().filter(|item| matches!(item, Item::Text { text, role: Role::Label, .. } if text == "400 m")).count(), 3);
         let widths: Vec<f32> = list.iter().filter_map(|i| if let Item::Line { role: Role::GraphEdge, width_px, .. } = i { Some(*width_px) } else { None }).collect();
         assert_eq!(widths, [3.0, 2.0, 2.0], "the avenue first, then two streets");
         assert!(list.iter().any(|i| i.role() == Role::MapArea));
@@ -775,7 +802,10 @@ mod tests {
         let line = draft(&editor, &ctx).expect("a draft line");
         assert_eq!(line[1], ctx.cursor);
         let on_node = editor.view.to_screen(Point::new(300.0, 100.0));
+        editor.take_dirty();
         ctx.cursor = Point::new(on_node.x + 3.0, on_node.y + 2.0);
+        editor.cursor_moved(&ctx);
+        assert!(editor.take_dirty(), "moving during a drag requests a fresh frame");
         let line = draft(&editor, &ctx).unwrap();
         assert_eq!(line[1], editor.view.to_screen(Point::new(300.0, 100.0)), "it points at the node");
         editor.button(&ctx, Button::Left, false, false);

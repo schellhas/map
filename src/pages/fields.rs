@@ -1,7 +1,8 @@
-//! The second step of the manual map creator: the fields (blocks) that the hand-built streets
+//! The Fields page of the unified map creator: blocks that the hand-built streets
 //! enclose. The player selects fields (click; Shift adds), gives them a zone or leaves them empty,
-//! sets density and wealth for the automatic filling, fills, and saves the map. The graph cannot be
-//! changed here (go back for that). Spec and decisions: `docs/MANUAL_CREATOR.md` (step S7c).
+//! sets density and wealth for automatic filling, toggles the in-game appearance preview, and saves
+//! the map. The graph cannot be changed here (go back for that). Spec and decisions:
+//! `docs/MANUAL_CREATOR.md` (step S7c).
 
 use super::auto::{word, DENSITY_WORDS, WEALTH_WORDS};
 use super::dialogs::NameDialog;
@@ -9,7 +10,8 @@ use super::{preview_area, side_panel, Context, Dirty, Page, Transition};
 use crate::creator::blocks::{block_at, blocks, Block};
 use crate::creator::edit_graph::EditGraph;
 use crate::creator::fill::{build_manual, BlockChoice, BlockOverride, FillParams, Zone};
-use crate::draw::{DrawList, Item};
+use crate::creator::grid::{self, SIZES_M};
+use crate::draw::{draw_world, DrawList, Item};
 use crate::form::{Control, Entry as FormEntry, Form, FormStyle, Outcome, Row};
 use crate::game::{Button, Key};
 use crate::geom::{Bounds, Point};
@@ -34,10 +36,13 @@ const R_DENSITY: usize = 3;
 const R_DENSITY_WORD: usize = 4;
 const R_WEALTH: usize = 5;
 const R_WEALTH_WORD: usize = 6;
-const R_FILL: usize = 7;
-const R_BUILDINGS: usize = 8;
-const R_SAVE: usize = 9;
-const R_BACK: usize = 10;
+const R_BUILDING_SIZE: usize = 7;
+const R_BUILDING_SIZE_WORD: usize = 8;
+const R_MAP_APPEARANCE: usize = 9;
+const R_FILL: usize = 10;
+const R_BUILDINGS: usize = 11;
+const R_SAVE: usize = 12;
+const R_BACK: usize = 13;
 
 pub struct FieldsEditor {
     graph: EditGraph,
@@ -50,6 +55,9 @@ pub struct FieldsEditor {
     fill: FillParams,
     /// The world with buildings, once "Fill buildings" was pressed; gone when a setting changes.
     filled: Option<World>,
+    /// Whether to show the in-game appearance under the grid and editing overlays.
+    map_appearance: bool,
+    grid_size_m: f32,
     seed: u64,
     view: View,
     panning_from: Option<Point>,
@@ -59,6 +67,10 @@ pub struct FieldsEditor {
 
 impl FieldsEditor {
     pub fn new(ctx: &Context, graph: EditGraph, bounds: Bounds) -> Self {
+        Self::with_grid(ctx, graph, bounds, SIZES_M[grid::DEFAULT_SIZE_INDEX] as f32)
+    }
+
+    pub fn with_grid(ctx: &Context, graph: EditGraph, bounds: Bounds, grid_size_m: f32) -> Self {
         let mut view = View::fit(bounds, ctx.width_px, ctx.height_px);
         view.fit_in(bounds, preview_area(ctx), FIT_FILL);
         let fill = FillParams::default();
@@ -71,6 +83,8 @@ impl FieldsEditor {
             form: Self::form_for(ctx, &fill),
             fill,
             filled: None,
+            map_appearance: false,
+            grid_size_m,
             seed: ctx.seed,
             view,
             panning_from: None,
@@ -94,6 +108,9 @@ impl FieldsEditor {
             FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
             FormEntry::Row(Row::new("Wealth", Control::Slider { min: 0, max: 100, step: 1, value: fill.wealth, suffix: "" })),
             FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
+            FormEntry::Row(Row::new("Building size", Control::Slider { min: 0, max: 100, step: 1, value: fill.building_size, suffix: "" })),
+            FormEntry::Row(Row::new("", Control::Info { text: String::new() })),
+            FormEntry::Row(Row::new("Map appearance", Control::Switch { on: false })),
             FormEntry::Row(Row::new("Fill buildings", Control::Button)),
             FormEntry::Row(Row::new("Buildings", Control::Info { text: String::new() })),
             FormEntry::Row(Row::new("Save map", Control::Button)),
@@ -123,6 +140,7 @@ impl FieldsEditor {
         }
         self.form.set_info(R_DENSITY_WORD, word(&DENSITY_WORDS, self.fill.density));
         self.form.set_info(R_WEALTH_WORD, word(&WEALTH_WORDS, self.fill.wealth));
+        self.form.set_info(R_BUILDING_SIZE_WORD, &format!("{:.0} m² per plot", crate::creator::fill::typical_plot_area_m2(self.fill.building_size)));
         let buildings = self.filled.as_ref().map_or("not filled yet".to_string(), |w| w.buildings.len().to_string());
         self.form.set_info(R_BUILDINGS, &buildings);
         self.dirty.mark();
@@ -179,6 +197,20 @@ impl FieldsEditor {
                     self.filled = None;
                 }
             }
+            Outcome::Changed(R_BUILDING_SIZE) => {
+                if let Control::Slider { value, .. } = self.form.row(R_BUILDING_SIZE).control {
+                    self.fill.building_size = value;
+                    self.filled = None;
+                }
+            }
+            Outcome::Changed(R_MAP_APPEARANCE) => {
+                if let Control::Switch { on } = self.form.row(R_MAP_APPEARANCE).control {
+                    self.map_appearance = on;
+                    if on {
+                        self.filled = Some(self.build());
+                    }
+                }
+            }
             Outcome::Pressed(R_FILL) => self.filled = Some(self.build()),
             Outcome::Pressed(R_SAVE) => {
                 let world = self.filled.clone().unwrap_or_else(|| self.build());
@@ -186,6 +218,9 @@ impl FieldsEditor {
             }
             Outcome::Pressed(R_BACK) => return Transition::Pop(1),
             _ => {}
+        }
+        if self.map_appearance && self.filled.is_none() {
+            self.filled = Some(self.build());
         }
         self.refresh();
         Transition::Stay
@@ -195,6 +230,25 @@ impl FieldsEditor {
 
     fn screen_ring(&self, ring: &[Point]) -> Vec<Point> {
         ring.iter().map(|&p| self.view.to_screen(p)).collect()
+    }
+
+    fn draw_grid(&self, list: &mut DrawList) {
+        let visible = self.view.visible();
+        let x0 = visible.min.x.max(self.bounds.min.x);
+        let x1 = visible.max.x.min(self.bounds.max.x);
+        let y0 = visible.min.y.max(self.bounds.min.y);
+        let y1 = visible.max.y.min(self.bounds.max.y);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let step = grid::draw_step(self.grid_size_m, self.view.scale);
+        let role = if self.map_appearance { Role::MapPreviewGrid } else { Role::GridLine };
+        for x in grid::lines(x0, x1, step) {
+            list.push(Item::Line { points: vec![self.view.to_screen(Point::new(x, y0)), self.view.to_screen(Point::new(x, y1))], role, width_px: 1.0, closed: false });
+        }
+        for y in grid::lines(y0, y1, step) {
+            list.push(Item::Line { points: vec![self.view.to_screen(Point::new(x0, y)), self.view.to_screen(Point::new(x1, y))], role, width_px: 1.0, closed: false });
+        }
     }
 
     /// The colour of a field: its zone, or a dim one if it follows the automatic layout, or none if empty.
@@ -291,15 +345,26 @@ impl Page for FieldsEditor {
 
     fn draw(&self, ctx: &Context) -> DrawList {
         let mut list = DrawList::new();
-        list.push(Item::Fill { points: self.screen_ring(&self.bounds.to_polygon().points), role: Role::MapArea });
-        for block in &self.blocks {
-            list.push(Item::Fill { points: self.screen_ring(&block.ring), role: self.role_of(block) });
-        }
-        if let Some(world) = &self.filled {
-            for b in &world.buildings {
-                list.push(Item::Fill { points: self.screen_ring(&b.footprint.corners()), role: Role::Building(b.usage) });
+        if self.map_appearance {
+            if let Some(world) = &self.filled {
+                list.extend(draw_world(world, &self.view));
+                list.push(Item::Fill { points: self.screen_ring(&self.bounds.to_polygon().points), role: Role::MapPreviewDim });
+            }
+            for block in &self.blocks {
+                list.push(Item::Line { points: self.screen_ring(&block.ring), role: Role::MapPreviewGrid, width_px: 1.0, closed: true });
+            }
+        } else {
+            list.push(Item::Fill { points: self.screen_ring(&self.bounds.to_polygon().points), role: Role::MapArea });
+            for block in &self.blocks {
+                list.push(Item::Fill { points: self.screen_ring(&block.ring), role: self.role_of(block) });
+            }
+            if let Some(world) = &self.filled {
+                for b in &world.buildings {
+                    list.push(Item::Fill { points: self.screen_ring(&b.footprint.points()), role: Role::Building(b.usage) });
+                }
             }
         }
+        self.draw_grid(&mut list);
         for e in self.graph.edges() {
             if let Some((a, b)) = self.graph.ends(e) {
                 list.push(Item::Line { points: vec![self.view.to_screen(a), self.view.to_screen(b)], role: Role::GraphEdge, width_px: EDGE_WIDTH_PX, closed: false });
@@ -378,10 +443,31 @@ mod tests {
         let ctx = context();
         let e = editor(&ctx);
         let t = texts(&e.draw(&ctx));
-        for wanted in ["Fields", "2", "Selected", "nothing", "Zone", "Automatic", "Density", "loose", "Wealth", "modest", "Fill buildings", "not filled yet", "Save map", "Back"] {
+        for wanted in ["Fields", "2", "Selected", "nothing", "Zone", "Automatic", "Density", "loose", "Wealth", "modest", "Building size", "320 m² per plot", "Map appearance", "Fill buildings", "not filled yet", "Save map", "Back"] {
             assert!(t.iter().any(|x| x == wanted), "no {wanted}: {t:?}");
         }
         assert!(!e.form.row(R_ZONE).enabled, "no zone without a field");
+    }
+
+    #[test]
+    fn map_appearance_toggle_shows_a_faded_map_with_grid_and_keeps_all_controls() {
+        let ctx = context();
+        let mut editor = editor(&ctx);
+        editor.form.set_switch(R_MAP_APPEARANCE, true);
+        editor.outcome(&ctx, Outcome::Changed(R_MAP_APPEARANCE));
+        let list = editor.draw(&ctx);
+        assert!(editor.map_appearance && editor.filled.is_some());
+        assert!(list.iter().any(|item| item.role() == Role::MapPreviewDim));
+        assert!(list.iter().any(|item| item.role() == Role::MapPreviewGrid));
+        assert!(list.iter().any(|item| matches!(item.role(), Role::Road(_))), "render the real roads");
+        for control in ["Zone", "Density", "Wealth", "Building size", "Fill buildings", "Save map"] {
+            assert!(texts(&list).iter().any(|text| text == control), "control {control} stays available");
+        }
+        editor.form.set_switch(R_MAP_APPEARANCE, false);
+        editor.outcome(&ctx, Outcome::Changed(R_MAP_APPEARANCE));
+        let list = editor.draw(&ctx);
+        assert!(!editor.map_appearance);
+        assert!(!list.iter().any(|item| item.role() == Role::MapPreviewDim));
     }
 
     #[test]
@@ -456,7 +542,7 @@ mod tests {
         let world = e.filled.clone().expect("filled");
         assert!(!world.buildings.is_empty());
         let left = crate::geom::Polygon::new(e.blocks[0].ring.clone());
-        assert!(world.buildings.iter().all(|b| b.usage == Usage::Industry && left.contains(b.footprint.center)), "only the left field, as industry");
+        assert!(world.buildings.iter().all(|b| b.usage == Usage::Industry && left.contains(b.footprint.center())), "only the left field, as industry");
         assert!(e.draw(&ctx).iter().any(|i| matches!(i.role(), Role::Building(_))));
         assert!(texts(&e.draw(&ctx)).contains(&world.buildings.len().to_string()));
         // A setting changes: the picture of the buildings is gone.
