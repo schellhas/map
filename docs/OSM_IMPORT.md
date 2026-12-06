@@ -51,7 +51,7 @@ Which attributes come from OSM, which are worked out and which are guessed: **`d
 |---|---|---|
 | S0 | this file and `docs/ATTRIBUTES.md` | done |
 | S1 | tool skeleton: projection, clipping, reading the extract | done |
-| S2 | geometry helpers, roads (with junctions), buildings | todo |
+| S2 | geometry helpers, roads (with junctions), buildings | done |
 | S3 | water, green, rail and stations, areas; `main`; writes `assets/tokyo.map` | todo |
 | S4 | Tokyo as an entry of the map picker (embedded), README, licence | todo |
 | S5 | better guessing: usage from `landuse` and shop points, `quality`; check PLATEAU | todo |
@@ -60,6 +60,13 @@ Rules for every step: code + tests, `cargo test` and `cargo clippy --all-targets
 game and the tool, this file's table updated, one commit, `git push`.
 
 ## Log
+
+- S2: `geometry.rs` (way lines, outlines, multipolygon areas with holes by a seam, ring joining),
+  `context.rs`, `roads.rs` (class and lanes from the tags, edges cut at shared nodes, junctions from
+  three or more road ends, the width of a street that goes on harmonised), `buildings.rs` (footprint:
+  a triangle or convex quadrilateral is kept as it is, else the enclosing rectangle shrunk to the
+  area; floors, usage, age; `quality` 0.5). Road width now uses the game's `RoadClass::width_with_lanes`
+  (not a separate formula). 21 more tests (33 in the tool). Not wired into `main` yet (S3).
 
 - S1: `tools/import` (own workspace, depends on `light` by path and on `osmpbf`): `project.rs` (flat
   projection around the centre, `Area`), `clip.rs` (cut lines and polygons at the map edge),

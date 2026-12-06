@@ -24,7 +24,7 @@ Numbers about how much of the data has a tag were counted on the piece of Tokyo 
 | `name` | name of the street | direct (when named) | `name:en`, else `ref`, else "Unnamed street" etc. A street that runs on over several ways keeps one name |
 | `class` | Alley / Street / Avenue / Highway | derived | from `highway=`: motorway = Highway; trunk, primary, secondary = Avenue; tertiary, residential, unclassified, living_street = Street; service (not parking aisles) = Alley. Footways, paths, tunnels are left out |
 | `lanes` | lanes, both directions together | derived (34 %) / guessed | the `lanes` tag, rounded up to an even number; otherwise by class: Highway and Avenue 4, Street 2, Alley 1. Neighbouring ways of one street get the widest value (no bulges) |
-| `width_m` | width incl. pavement | guessed | always computed: lanes x 3.5 m + 5 m pavement (Highway: + 4 m median + 3 m shoulders; Alley 4 m). The `width` tag (0.7 %) is not used |
+| `width_m` | width incl. pavement | guessed | always computed with the game's `RoadClass::width_with_lanes`: the width of the class (Alley 4, Street 8, Avenue 24, Highway 36 m) plus 3.5 m for every lane more than the class has (or minus for fewer). The `width` tag (0.7 %) is not used |
 | `speed_limit_kmh` | speed limit | derived (22 %) / guessed | `maxspeed`, else the class default (20 / 30 / 50 / 100) |
 | `one_way` | one direction only | direct | `oneway=yes` |
 | `surface` | asphalt, cobble, dirt | guessed | always asphalt |
@@ -45,7 +45,7 @@ Numbers about how much of the data has a tag were counted on the piece of Tokyo 
 
 | Attribute | Meaning | OSM import | Rule |
 |---|---|---|---|
-| `footprint` | shape on the ground | derived | 3 or 4 corners: that triangle or quadrilateral; more corners: the smallest enclosing rectangle, shrunk to the area of the footprint if it fills less than 75 % of it |
+| `footprint` | shape on the ground | derived | 3 corners: that triangle; 4 corners and convex: that quadrilateral; otherwise (concave, 5 or more corners): the smallest enclosing rectangle, shrunk to the area of the footprint if it fills less than 75 % of it |
 | `usage` | housing, office, commerce, industry, education, health, civic, culture | derived / guessed | from `building=` and `amenity` / `shop` / `office` tags; if only `building=yes`: by height (8+ floors office, 4+ commerce, else housing). **The most guessed attribute**, see "What is guessed most" below |
 | `floors` | number of floors | derived / guessed | `building:levels`, else `height` / 3.2 m, else by footprint area (2000 m2 = 6, 600 m2 = 4, else 2) |
 | `capacity` | people at a time | derived | floor area x floors x 0.8 / area per person of the usage |

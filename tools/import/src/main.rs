@@ -4,9 +4,13 @@
 //!
 //! usage: light-import <extract.osm.pbf> <out.map>
 
+mod buildings;
 mod clip;
+mod context;
 mod extract;
+mod geometry;
 mod project;
+mod roads;
 
 use project::Area;
 use std::path::Path;
