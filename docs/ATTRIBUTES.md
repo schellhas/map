@@ -46,12 +46,12 @@ Numbers about how much of the data has a tag were counted on the piece of Tokyo 
 | Attribute | Meaning | OSM import | Rule |
 |---|---|---|---|
 | `footprint` | shape on the ground | derived | 3 corners: that triangle; 4 corners and convex: that quadrilateral; otherwise (concave, 5 or more corners): the smallest enclosing rectangle, shrunk to the area of the footprint if it fills less than 75 % of it |
-| `usage` | housing, office, commerce, industry, education, health, civic, culture | derived / guessed | from `building=` and `amenity` / `shop` / `office` tags; if only `building=yes`: by height (8+ floors office, 4+ commerce, else housing). **The most guessed attribute**, see "What is guessed most" below |
+| `usage` | housing, office, commerce, industry, education, health, civic, culture | derived / guessed | in this order: the tags of the building (`building=`, `amenity`, `shop`, `office`); a shop or institution point inside its footprint (the most common one); the land-use area it lies in; at last the height (8+ floors office, 4+ commerce, else housing). **The most guessed attribute**: in the piece of Tokyo 15 % come from tags, 14 % from points inside, 0 % from land use (OSM has hardly any land-use areas in the centre), **71 % from the height** |
 | `floors` | number of floors | derived / guessed | `building:levels`, else `height` / 3.2 m, else by footprint area (2000 m2 = 6, 600 m2 = 4, else 2) |
 | `capacity` | people at a time | derived | floor area x floors x 0.8 / area per person of the usage |
 | `age_years` | age | derived / guessed | from `start_date`, else 30 |
 | `condition` | 0 ruin to 1 new | guessed | constant 0.8 |
-| `quality` | 0 shabby to 1 posh (shop prices, rents) | guessed | constant 0.5 for now; the plan (S5) is to derive it from the usage and the neighbourhood |
+| `quality` | 0 shabby to 1 posh (shop prices, rents) | guessed | by use and height: offices 0.65, civic and culture 0.6, commerce, education, health 0.55, housing 0.5, industry 0.3, plus 0.004 per floor (up to 30). Not in OSM |
 | `ward` | the ward it stands in | derived | the smallest ward polygon that contains its middle, else the nearest |
 
 ## Water, green, rail
@@ -88,15 +88,16 @@ are not whole in it.
 
 ## What is guessed most (and how to do better)
 
-1. **`usage` of buildings without a tag.** In central Tokyo most buildings are only `building=yes`.
-   Better evidence, in this order (planned in step S5): the `landuse` area the building lies in
-   (residential, commercial, industrial, retail); a shop / amenity / office point inside its
-   footprint; then the height rule. The Japanese government's open 3D city model PLATEAU also has the
-   use of every building for much of Tokyo; if it covers the piece, it is the better source (to be
-   checked, `docs/OSM_IMPORT.md`).
+1. **`usage` of buildings** (71 % guessed by height in the piece of Tokyo, see above). In central
+   Tokyo most buildings are only `building=yes`, and OSM has almost no land-use areas there, so the
+   evidence of step S5 (points inside, land use) helps for 14 % only. The better source is the
+   Japanese government's open 3D city model **PLATEAU**, which (as far as is known; **not checked yet**
+   whether it covers the piece, and under which licence) has the use of every building for much of
+   Tokyo. It would replace the guess for most buildings.
 2. **`floors`** for the same buildings: OSM has levels or height for only part of them.
 3. **`lanes` and `width_m`** of streets without a tag (about two thirds).
-4. **`condition`, `quality`, `age_years`, `surface`, `parking`, `bike_lanes`**: not in OSM, constants.
+4. **`condition`, `quality`, `age_years`, `surface`, `parking`, `bike_lanes`**: not in OSM, constants
+   or rules.
 
 Randomness: the importer uses none. A rule decides, so the same import gives the same map.
 

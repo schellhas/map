@@ -8,6 +8,7 @@ mod areas;
 mod buildings;
 mod clip;
 mod context;
+mod evidence;
 mod extract;
 mod geometry;
 mod nature;
@@ -41,7 +42,7 @@ fn main() -> ExitCode {
 
 fn run(input: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let data = extract::read(input, &AREA)?;
-    let world = build(&data);
+    let (world, sources) = build(&data);
     eprintln!(
         "{} districts, {} wards, {} buildings, {} roads, {} junctions, {} rivers, {} lakes, {} rails, {} stations, {} greens",
         world.districts.len(),
@@ -55,15 +56,24 @@ fn run(input: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
         world.stations.len(),
         world.greens.len()
     );
+    let total: usize = sources.values().sum::<usize>().max(1);
+    let share = |s: buildings::Source| 100.0 * sources.get(&s).copied().unwrap_or(0) as f32 / total as f32;
+    eprintln!(
+        "use of the buildings came from: tags {:.0} %, points inside {:.0} %, land use {:.0} %, height (a guess) {:.0} %",
+        share(buildings::Source::Tag),
+        share(buildings::Source::Point),
+        share(buildings::Source::LandUse),
+        share(buildings::Source::Height)
+    );
     std::fs::write(output, format::write(&world))?;
     Ok(())
 }
 
 /// The order matters: ids are issued one after another, so every list ends up sorted.
-fn build(data: &extract::Extract) -> World {
+fn build(data: &extract::Extract) -> (World, std::collections::HashMap<buildings::Source, usize>) {
     let mut ctx = Context::new(data, &AREA);
     areas::add(&mut ctx);
-    buildings::add(&mut ctx);
+    let sources = buildings::add(&mut ctx);
     roads::add(&mut ctx);
     nature::add_rivers(&mut ctx);
     nature::add_lakes(&mut ctx);
@@ -71,5 +81,5 @@ fn build(data: &extract::Extract) -> World {
     transit::add_stations(&mut ctx);
     nature::add_greens(&mut ctx);
     areas::classify_districts(&mut ctx.world);
-    ctx.world
+    (ctx.world, sources)
 }

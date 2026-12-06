@@ -4,10 +4,12 @@
 
 use crate::areas::WardIndex;
 use crate::context::Context;
+use crate::evidence::Evidence;
 use crate::extract::{Tags, Way};
 use crate::geometry::Geometry;
 use light::geom::{Point, Polygon, Rect};
 use light::world::{Building, Footprint, Id, Usage, FLOOR_HEIGHT_M};
+use std::collections::HashMap;
 
 /// Smaller footprints (sheds, kiosks) are left out.
 const MIN_AREA_M2: f32 = 20.0;
@@ -21,7 +23,6 @@ const MAX_FLOORS: f32 = 100.0;
 const MIN_FILL: f32 = 0.75;
 /// What OSM does not tell about a building: kept up well enough, neither shabby nor posh.
 const DEFAULT_CONDITION: f32 = 0.8;
-const DEFAULT_QUALITY: f32 = 0.5;
 
 /// A footprint as a rectangle: the smallest rotated rectangle around all points.
 pub fn min_rect(points: &[Point]) -> Option<Rect> {
@@ -132,27 +133,78 @@ fn floors(tags: &Tags, footprint_m2: f32) -> u8 {
     floors.clamp(1.0, MAX_FLOORS) as u8
 }
 
-fn usage(tags: &Tags, floors: u8) -> Usage {
+/// Where the use of a building came from, best evidence first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// The tags of the building itself.
+    Tag,
+    /// A shop or institution inside its footprint.
+    Point,
+    /// The land-use area it lies in.
+    LandUse,
+    /// Nothing mapped: by the height.
+    Height,
+}
+
+/// The use that the tags of the building say, if they say one.
+fn usage_from_tags(tags: &Tags) -> Option<Usage> {
     match tags.get("building").unwrap_or("yes") {
-        "apartments" | "residential" | "house" | "detached" | "semidetached_house" | "terrace" | "dormitory" | "bungalow" => Usage::Housing,
-        "commercial" | "retail" | "supermarket" | "kiosk" | "hotel" => Usage::Commerce,
-        "office" => Usage::Office,
-        "industrial" | "warehouse" | "factory" | "manufacture" => Usage::Industry,
-        "school" | "university" | "college" | "kindergarten" => Usage::Education,
-        "hospital" | "clinic" => Usage::Health,
-        "government" | "civic" | "public" | "fire_station" | "police" | "train_station" | "transportation" => Usage::Civic,
-        "museum" | "theatre" | "temple" | "shrine" | "church" | "cathedral" | "stadium" | "religious" => Usage::Culture,
+        "apartments" | "residential" | "house" | "detached" | "semidetached_house" | "terrace" | "dormitory" | "bungalow" => Some(Usage::Housing),
+        "commercial" | "retail" | "supermarket" | "kiosk" | "hotel" => Some(Usage::Commerce),
+        "office" => Some(Usage::Office),
+        "industrial" | "warehouse" | "factory" | "manufacture" => Some(Usage::Industry),
+        "school" | "university" | "college" | "kindergarten" => Some(Usage::Education),
+        "hospital" | "clinic" => Some(Usage::Health),
+        "government" | "civic" | "public" | "fire_station" | "police" | "train_station" | "transportation" => Some(Usage::Civic),
+        "museum" | "theatre" | "temple" | "shrine" | "church" | "cathedral" | "stadium" | "religious" => Some(Usage::Culture),
         _ => match (tags.get("amenity"), tags.get("shop"), tags.get("office")) {
-            (Some("hospital" | "clinic"), ..) => Usage::Health,
-            (Some("school" | "university" | "college"), ..) => Usage::Education,
-            (_, Some(_), _) => Usage::Commerce,
-            (.., Some(_)) => Usage::Office,
-            // Nothing mapped: tall buildings are offices, mid-rise ones shops, low ones homes.
-            _ if floors >= 8 => Usage::Office,
-            _ if floors >= 4 => Usage::Commerce,
-            _ => Usage::Housing,
+            (Some("hospital" | "clinic"), ..) => Some(Usage::Health),
+            (Some("school" | "university" | "college"), ..) => Some(Usage::Education),
+            (_, Some(_), _) => Some(Usage::Commerce),
+            (.., Some(_)) => Some(Usage::Office),
+            _ => None,
         },
     }
+}
+
+/// Nothing mapped: tall buildings are offices, mid-rise ones shops, low ones homes.
+fn usage_by_height(floors: u8) -> Usage {
+    if floors >= 8 {
+        Usage::Office
+    } else if floors >= 4 {
+        Usage::Commerce
+    } else {
+        Usage::Housing
+    }
+}
+
+/// The use of a building and where it came from: its tags, then what is inside it, then the land
+/// use around it, then its height.
+fn usage(tags: &Tags, floors: u8, footprint: &Polygon, evidence: &Evidence) -> (Usage, Source) {
+    if let Some(u) = usage_from_tags(tags) {
+        return (u, Source::Tag);
+    }
+    if let Some(u) = evidence.by_points(footprint) {
+        return (u, Source::Point);
+    }
+    let middle = footprint.centroid();
+    if let Some(u) = evidence.by_land_use(middle) {
+        return (u, Source::LandUse);
+    }
+    (usage_by_height(floors), Source::Height)
+}
+
+/// How well off a place is, which OSM does not tell: a guess by use and height. Offices and
+/// institutions are posh, tall ones more, low industry is plain.
+fn quality_of(usage: Usage, floors: u8) -> f32 {
+    let base = match usage {
+        Usage::Office => 0.65,
+        Usage::Civic | Usage::Culture => 0.6,
+        Usage::Commerce | Usage::Education | Usage::Health => 0.55,
+        Usage::Housing => 0.5,
+        Usage::Industry => 0.3,
+    };
+    (base + f32::from(floors.min(30)) * 0.004).clamp(0.0, 1.0)
 }
 
 fn age_years(tags: &Tags) -> u16 {
@@ -164,7 +216,7 @@ fn age_years(tags: &Tags) -> u16 {
 
 /// Builds the building of one way (without an id), if it is one worth having. `ward_of` says
 /// which ward a point lies in.
-pub fn building(way: &Way, geometry: &Geometry, ward_of: impl Fn(Point) -> Option<Id>) -> Option<Building> {
+pub fn building(way: &Way, geometry: &Geometry, evidence: &Evidence, ward_of: impl Fn(Point) -> Option<Id>) -> Option<(Building, Source)> {
     if !Geometry::is_closed(way) || way.tags.get("building").is_none_or(|b| b == "no") {
         return None;
     }
@@ -176,9 +228,9 @@ pub fn building(way: &Way, geometry: &Geometry, ward_of: impl Fn(Point) -> Optio
         return None;
     }
     let floors = floors(&way.tags, area);
-    let usage = usage(&way.tags, floors);
+    let (usage, source) = usage(&way.tags, floors, &Polygon::new(outline), evidence);
     let capacity = (footprint.area() * f32::from(floors) * USABLE_SHARE / usage.area_per_person()) as u32;
-    Some(Building {
+    Some((Building {
         id: Id(0),
         ward: ward_of(center)?,
         footprint,
@@ -187,21 +239,26 @@ pub fn building(way: &Way, geometry: &Geometry, ward_of: impl Fn(Point) -> Optio
         capacity,
         age_years: age_years(&way.tags),
         condition: DEFAULT_CONDITION,
-        quality: DEFAULT_QUALITY,
-    })
+        quality: quality_of(usage, floors),
+    }, source))
 }
 
-/// Adds every building near the map to the world; the wards must be there already.
-pub fn add(ctx: &mut Context) {
+/// Adds every building near the map to the world; the wards must be there already. Returns how
+/// many buildings got their use from which kind of evidence.
+pub fn add(ctx: &mut Context) -> HashMap<Source, usize> {
+    let evidence = Evidence::collect(ctx);
+    let mut sources: HashMap<Source, usize> = HashMap::new();
     let mut ways: Vec<(&i64, &Way)> = ctx.data().ways.iter().filter(|(_, w)| w.tags.get("building").is_some()).collect();
     ways.sort_by_key(|(id, _)| **id);
     let wards = WardIndex::new(&ctx.world);
     for (_, way) in ways {
-        if let Some(mut b) = building(way, &ctx.geometry, |p| wards.find(p)) {
+        if let Some((mut b, source)) = building(way, &ctx.geometry, &evidence, |p| wards.find(p)) {
             b.id = ctx.ids.issue();
             ctx.world.buildings.push(b);
+            *sources.entry(source).or_default() += 1;
         }
     }
+    sources
 }
 
 #[cfg(test)]
@@ -282,14 +339,41 @@ mod tests {
         assert_eq!(floors(&tags(&[("building:levels", "500")]), 50.0), 100);
     }
 
+    fn square() -> Polygon {
+        Polygon::new(vec![p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), p(0.0, 10.0)])
+    }
+
     #[test]
-    fn usage_follows_the_tags_and_otherwise_the_height() {
-        assert_eq!(usage(&tags(&[("building", "apartments")]), 1), Usage::Housing);
-        assert_eq!(usage(&tags(&[("building", "yes"), ("shop", "mall")]), 2), Usage::Commerce);
-        assert_eq!(usage(&tags(&[("building", "yes"), ("amenity", "hospital")]), 2), Usage::Health);
-        assert_eq!(usage(&tags(&[("building", "yes")]), 12), Usage::Office);
-        assert_eq!(usage(&tags(&[("building", "yes")]), 5), Usage::Commerce);
-        assert_eq!(usage(&tags(&[("building", "yes")]), 2), Usage::Housing);
+    fn usage_follows_the_tags_first() {
+        let none = Evidence::for_test(vec![], vec![]);
+        assert_eq!(usage(&tags(&[("building", "apartments")]), 1, &square(), &none), (Usage::Housing, Source::Tag));
+        assert_eq!(usage(&tags(&[("building", "yes"), ("shop", "mall")]), 2, &square(), &none), (Usage::Commerce, Source::Tag));
+        assert_eq!(usage(&tags(&[("building", "yes"), ("amenity", "hospital")]), 2, &square(), &none), (Usage::Health, Source::Tag));
+    }
+
+    #[test]
+    fn without_tags_a_point_inside_decides_then_the_land_use_then_the_height() {
+        let t = tags(&[("building", "yes")]);
+        let both = Evidence::for_test(vec![(p(5.0, 5.0), Usage::Health)], vec![(Usage::Industry, vec![p(-50.0, -50.0), p(50.0, -50.0), p(50.0, 50.0), p(-50.0, 50.0)])]);
+        assert_eq!(usage(&t, 2, &square(), &both), (Usage::Health, Source::Point), "a clinic inside beats the land use");
+        let land = Evidence::for_test(vec![(p(500.0, 500.0), Usage::Health)], vec![(Usage::Industry, vec![p(-50.0, -50.0), p(50.0, -50.0), p(50.0, 50.0), p(-50.0, 50.0)])]);
+        assert_eq!(usage(&t, 12, &square(), &land), (Usage::Industry, Source::LandUse), "the land use beats the height");
+        let none = Evidence::for_test(vec![], vec![]);
+        assert_eq!(usage(&t, 12, &square(), &none), (Usage::Office, Source::Height));
+        assert_eq!(usage(&t, 5, &square(), &none), (Usage::Commerce, Source::Height));
+        assert_eq!(usage(&t, 2, &square(), &none), (Usage::Housing, Source::Height));
+    }
+
+    #[test]
+    fn quality_is_a_guess_by_use_and_height_inside_zero_to_one() {
+        assert!(quality_of(Usage::Office, 20) > quality_of(Usage::Housing, 3));
+        assert!(quality_of(Usage::Housing, 3) > quality_of(Usage::Industry, 3));
+        assert!(quality_of(Usage::Office, 20) > quality_of(Usage::Office, 2), "taller is posher");
+        for usage in [Usage::Housing, Usage::Health, Usage::Office, Usage::Education, Usage::Commerce, Usage::Industry, Usage::Culture, Usage::Civic] {
+            for floors in [1, 10, 100] {
+                assert!((0.0..=1.0).contains(&quality_of(usage, floors)));
+            }
+        }
     }
 
     #[test]

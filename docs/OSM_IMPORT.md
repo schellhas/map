@@ -54,12 +54,19 @@ Which attributes come from OSM, which are worked out and which are guessed: **`d
 | S2 | geometry helpers, roads (with junctions), buildings | done |
 | S3 | water, green, rail and stations, areas; `main`; writes `assets/tokyo.map` | done |
 | S4 | Tokyo as an entry of the map picker (embedded), README, licence | done |
-| S5 | better guessing: usage from `landuse` and shop points, `quality`; check PLATEAU | todo |
+| S5 | better guessing: usage from shop points and `landuse`, `quality` | done (PLATEAU not checked) |
+| S6 | check whether PLATEAU covers the piece and fits our licence; if so, read building use and height from it | todo |
 
 Rules for every step: code + tests, `cargo test` and `cargo clippy --all-targets` green in both the
 game and the tool, this file's table updated, one commit, `git push`.
 
 ## Log
+
+- S5: `evidence.rs`: the use of a building without a tag comes from points of interest inside its
+  footprint (shops, schools, clinics, offices ...), then from the land-use area around it, then from
+  the height; `Source` says which, and the tool prints the shares. `quality` is derived from use and
+  height. Result for the piece of Tokyo: tags 15 %, points inside 14 %, land use 0 %, height (guess)
+  71 %. `assets/tokyo.map` was made again. 46 tests in the tool. Open: PLATEAU (S6).
 
 - S4: `src/examples.rs` (`tokyo()`, embedded with `include_str!`), an entry "Tokyo (Marunouchi)" in the
   map picker (Singleplayer and Sandbox), 5 tests on the shipped map (loads, parents exist, junctions at

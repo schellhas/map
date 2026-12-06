@@ -64,6 +64,13 @@ pub struct Relation {
     pub ways: Vec<(i64, Role)>,
 }
 
+/// A point with a shop, amenity, office or hotel tag: what is in a building tells what it is for.
+#[derive(Debug)]
+pub struct Poi {
+    pub node: Node,
+    pub tags: Tags,
+}
+
 #[derive(Debug)]
 pub struct StationNode {
     pub node: Node,
@@ -77,6 +84,7 @@ pub struct Extract {
     pub ways: HashMap<i64, Way>,
     pub relations: Vec<Relation>,
     pub stations: Vec<StationNode>,
+    pub pois: Vec<Poi>,
 }
 
 pub fn read(path: &Path, area: &Area) -> Result<Extract, Box<dyn Error>> {
@@ -115,6 +123,8 @@ fn keep_node(out: &mut Extract, area: &Area, id: i64, lat: f64, lon: f64, tags: 
         let tags = tags();
         if tags.is("railway", "station") || tags.is("railway", "halt") {
             out.stations.push(StationNode { node: Node { lat, lon }, tags });
+        } else if ["shop", "amenity", "office", "tourism"].iter().any(|k| tags.get(k).is_some()) {
+            out.pois.push(Poi { node: Node { lat, lon }, tags });
         }
     }
 }
