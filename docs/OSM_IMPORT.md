@@ -24,13 +24,14 @@ Marunouchi and Nihonbashi, centre 35.6840 N, 139.7700 E, 2000 x 1500 m: Tokyo St
 Imperial Palace, the elevated motorway over the river, old streets. Change `AREA` in
 `tools/import/src/main.rs` for another piece.
 
-## How to run (once the tool is built)
+## How to run
 
 ```bash
 cd tools/import && cargo run --release -- ../../data/kanto.osm.pbf ../../assets/tokyo.map
 ```
 
-About 15 s for the extract of Kanto. The output file is committed (`assets/tokyo.map`).
+About 15 s for the extract of Kanto. The output file is committed (`assets/tokyo.map`). Another piece:
+`... -- <extract> <out.map> <lat> <lon> <width_m> <height_m>` (centre in degrees, size in metres).
 
 ## Method (what the code does)
 
@@ -61,6 +62,15 @@ Rules for every step: code + tests, `cargo test` and `cargo clippy --all-targets
 game and the tool, this file's table updated, one commit, `git push`.
 
 ## Log
+
+- Size measurements (importer with a given piece, then the game: load and paint of a 1600 x 1200 picture,
+  release build): **6 x 4.5 km**: 19 s, 48k buildings, 16k roads, 9.0 MB; load 0.05 s; whole map in view
+  221 ms (about 4 fps), zoomed to a district 39 ms, to a street 7 ms. **12 x 9 km**: 45 s, 227k buildings,
+  55k roads, 37.8 MB; load 0.20 s; whole map 421 ms (2 fps), district 100 ms, street 48 ms. So the
+  game takes such maps; what is slow is the picture when the whole map is in view (every building of
+  the map is painted, 300k items): it needs level of detail (not drawing small buildings when zoomed
+  out). All 23 wards would be about 1000 km2, several million buildings and over 150 MB: not a thing
+  for the repository (see the plan in the log of the player's request "all of Tokyo").
 
 - S7 (asked for by the player): `fit.rs`: after buildings and roads are made, every street is narrowed so
   that no building touches it (the same as making it a little thinner while a building touches it,
