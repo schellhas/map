@@ -53,13 +53,21 @@ Which attributes come from OSM, which are worked out and which are guessed: **`d
 | S1 | tool skeleton: projection, clipping, reading the extract | done |
 | S2 | geometry helpers, roads (with junctions), buildings | done |
 | S3 | water, green, rail and stations, areas; `main`; writes `assets/tokyo.map` | done |
-| S4 | Tokyo as an entry of the map picker (embedded), README, licence | todo |
+| S4 | Tokyo as an entry of the map picker (embedded), README, licence | done |
 | S5 | better guessing: usage from `landuse` and shop points, `quality`; check PLATEAU | todo |
 
 Rules for every step: code + tests, `cargo test` and `cargo clippy --all-targets` green in both the
 game and the tool, this file's table updated, one commit, `git push`.
 
 ## Log
+
+- S4: `src/examples.rs` (`tokyo()`, embedded with `include_str!`), an entry "Tokyo (Marunouchi)" in the
+  map picker (Singleplayer and Sandbox), 5 tests on the shipped map (loads, parents exist, junctions at
+  road ends, on the map, uses and classes present), `light --screenshot-tokyo f.png [x y scale]`,
+  README section with the ODbL notice. **Known limitation:** about 19 % of the building pairs near each
+  other overlap (OSM draws towers on bases and parts of complexes; rectangles can reach over a
+  neighbour); the test only guards against it getting worse (25 %). A later step could drop
+  buildings that lie inside bigger ones or keep the real polygon.
 
 - S3: `nature.rs` (rivers, lakes with holes, greens with the plain under them), `transit.rs` (surface
   rails, stations), `areas.rs` (city, districts = towns, wards = blocks, `WardIndex`, district kinds from

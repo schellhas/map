@@ -7,6 +7,7 @@
 pub mod backend;
 pub mod creator;
 pub mod draw;
+pub mod examples;
 pub mod font;
 pub mod form;
 pub mod game;

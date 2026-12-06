@@ -84,6 +84,7 @@ impl PickerPurpose {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PickerRow {
     NewWorld,
+    Tokyo,
     Map(String),
     More,
     Back,
@@ -108,7 +109,7 @@ impl MapPicker {
     }
 
     fn rebuild(&mut self, ctx: &Context) {
-        let mut rows = vec![PickerRow::NewWorld];
+        let mut rows = vec![PickerRow::NewWorld, PickerRow::Tokyo];
         rows.extend(self.maps.visible().iter().cloned().map(PickerRow::Map));
         if self.maps.has_more() {
             rows.push(PickerRow::More);
@@ -118,6 +119,7 @@ impl MapPicker {
             .iter()
             .map(|r| match r {
                 PickerRow::NewWorld => NEW_WORLD.to_string(),
+                PickerRow::Tokyo => crate::examples::TOKYO_NAME.to_string(),
                 PickerRow::Map(name) => name.clone(),
                 PickerRow::More => self.maps.more_label(),
                 PickerRow::Back => BACK.to_string(),
@@ -133,6 +135,13 @@ impl MapPicker {
         self.dirty.mark();
         match self.rows[index].clone() {
             PickerRow::NewWorld => Transition::Push(Box::new(Play::new(ctx, generate(ctx.seed)))),
+            PickerRow::Tokyo => match crate::examples::tokyo() {
+                Ok(world) => Transition::Push(Box::new(Play::new(ctx, world))),
+                Err(error) => {
+                    self.problem = Some(format!("Cannot open {}: {error}", crate::examples::TOKYO_NAME));
+                    Transition::Stay
+                }
+            },
             PickerRow::Map(name) => match ctx.store.load(&name) {
                 Ok(world) => Transition::Push(Box::new(Play::new(ctx, world))),
                 Err(error) => {
@@ -422,7 +431,7 @@ mod tests {
         ctx.store.save("Beta", &world(), false).unwrap();
         ctx.store.save("Alpha", &world(), false).unwrap();
         let page = MapPicker::new(&ctx, PickerPurpose::Singleplayer);
-        assert_eq!(texts(&page.draw(&ctx)), ["Singleplayer", "New random world", "Alpha", "Beta", "Back"]);
+        assert_eq!(texts(&page.draw(&ctx)), ["Singleplayer", "New random world", "Tokyo (Marunouchi)", "Alpha", "Beta", "Back"]);
         assert_eq!(texts(&MapPicker::new(&ctx, PickerPurpose::Sandbox).draw(&ctx))[0], "Sandbox");
     }
 
@@ -434,8 +443,10 @@ mod tests {
         let at = page.list.center_of(0);
         assert!(matches!(click(&mut page, &mut ctx, at), Transition::Push(_)));
         let at = page.list.center_of(1);
-        assert!(matches!(click(&mut page, &mut ctx, at), Transition::Push(_)));
+        assert!(matches!(click(&mut page, &mut ctx, at), Transition::Push(_)), "the map of Tokyo");
         let at = page.list.center_of(2);
+        assert!(matches!(click(&mut page, &mut ctx, at), Transition::Push(_)), "a map of the player");
+        let at = page.list.center_of(3);
         assert!(matches!(click(&mut page, &mut ctx, at), Transition::Pop(1)));
         assert!(matches!(page.key(&ctx, Key::Escape), Transition::Pop(1)));
     }

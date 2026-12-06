@@ -17,6 +17,8 @@ const SCREENSHOT_HEIGHT_PX: u32 = 1200;
 const USAGE: &str = "usage: light [seed]                       play
        light [seed] --screenshot <file.png> [x y scale]
                                            paint the map (or a spot of it) into a PNG, no window
+       light --screenshot-tokyo <file.png> [x y scale]
+                                           paint the map of Tokyo (or a spot of it) into a PNG, no window
        light [seed] --screenshot-manual <file.png> [mono]
                                            paint the manual map creator (graph view) into a PNG
        light [seed] --screenshot-editor <file.png> [buildings] [mono]
@@ -46,6 +48,14 @@ fn main() -> ExitCode {
             print_summary(&generate(seed));
             Ok(())
         }
+        ["--screenshot-tokyo", file, ref spot @ ..] => match (parse_spot(spot), creator_free_tokyo()) {
+            (Some(spot), Ok(world)) => screenshot(&world, Path::new(file), spot),
+            (None, _) => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+            (_, Err(error)) => Err(error),
+        },
         ["--screenshot-manual", file, ref options @ ..] => manual_screenshot(seed, Path::new(file), options),
         ["--screenshot-editor", file, ref options @ ..] => editor_screenshot(seed, Path::new(file), options),
         ["--screenshot-auto", file, ref options @ ..] => auto_screenshot(seed, Path::new(file), options),
@@ -207,4 +217,9 @@ fn print_summary(world: &World) {
     println!("  rivers     {}", world.rivers.len());
     println!("  rails      {} ({} stations)", world.rails.len(), world.stations.len());
     println!("  greens     {}", world.greens.len());
+}
+
+/// The map of Tokyo that comes with the program, with the error as a boxed error.
+fn creator_free_tokyo() -> Result<World, Box<dyn std::error::Error>> {
+    Ok(light::examples::tokyo()?)
 }

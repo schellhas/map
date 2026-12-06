@@ -112,6 +112,18 @@ The point of the game is to act on what is on the map, so selection is the base 
   (towards the cursor). Names appear by zoom level: cities far out, districts closer, wards and
   streets close, building details closest.
 
+### A real city: Tokyo (as implemented)
+
+Besides the generated world and your own maps, the map picker (Singleplayer, Sandbox) offers
+**Tokyo (Marunouchi)**: a piece of Tokyo, 2 x 1.5 km, with Tokyo Station, the moat of the Imperial
+Palace, the elevated motorway and the old streets. It was made from OpenStreetMap by the
+development tool `tools/import` (its own Cargo workspace; the game never reads OSM) and is part of the
+program (`assets/tokyo.map`, 0.7 MB). How it is made and how to remake it: `docs/OSM_IMPORT.md`.
+Which values of its objects are real (from OSM) and which are guessed: `docs/ATTRIBUTES.md`.
+
+*Map data (c) OpenStreetMap contributors, available under the Open Database Licence (ODbL).* A map
+made from it must name this source, and the derived map file stays open under the same licence.
+
 ### The menus and the maps (as implemented)
 
 Main menu: **Singleplayer**, **Multiplayer** (not yet), **Sandbox**, **Map Creator**, **Settings**, **Quit**.
