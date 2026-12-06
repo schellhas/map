@@ -52,7 +52,7 @@ Which attributes come from OSM, which are worked out and which are guessed: **`d
 | S0 | this file and `docs/ATTRIBUTES.md` | done |
 | S1 | tool skeleton: projection, clipping, reading the extract | done |
 | S2 | geometry helpers, roads (with junctions), buildings | done |
-| S3 | water, green, rail and stations, areas; `main`; writes `assets/tokyo.map` | todo |
+| S3 | water, green, rail and stations, areas; `main`; writes `assets/tokyo.map` | done |
 | S4 | Tokyo as an entry of the map picker (embedded), README, licence | todo |
 | S5 | better guessing: usage from `landuse` and shop points, `quality`; check PLATEAU | todo |
 
@@ -60,6 +60,12 @@ Rules for every step: code + tests, `cargo test` and `cargo clippy --all-targets
 game and the tool, this file's table updated, one commit, `git push`.
 
 ## Log
+
+- S3: `nature.rs` (rivers, lakes with holes, greens with the plain under them), `transit.rs` (surface
+  rails, stations), `areas.rs` (city, districts = towns, wards = blocks, `WardIndex`, district kinds from
+  the buildings), `main.rs` wired in the right order. 39 tests in the tool. Output: `assets/tokyo.map`,
+  698 KB: 24 districts, 51 wards, 2855 buildings, 1844 roads, 927 junctions, 11 rivers, 17 lakes, 214
+  rails, 5 stations, 119 greens (the same city as the first version).
 
 - S2: `geometry.rs` (way lines, outlines, multipolygon areas with holes by a seam, ring joining),
   `context.rs`, `roads.rs` (class and lanes from the tags, edges cut at shared nodes, junctions from

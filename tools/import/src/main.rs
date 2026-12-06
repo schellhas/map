@@ -4,14 +4,19 @@
 //!
 //! usage: light-import <extract.osm.pbf> <out.map>
 
+mod areas;
 mod buildings;
 mod clip;
 mod context;
 mod extract;
 mod geometry;
+mod nature;
 mod project;
 mod roads;
+mod transit;
 
+use context::Context;
+use light::world::{format, World};
 use project::Area;
 use std::path::Path;
 use std::process::ExitCode;
@@ -34,8 +39,37 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(input: &Path, _output: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn run(input: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let data = extract::read(input, &AREA)?;
-    eprintln!("{} nodes, {} ways, {} relations, {} stations", data.nodes.len(), data.ways.len(), data.relations.len(), data.stations.len());
+    let world = build(&data);
+    eprintln!(
+        "{} districts, {} wards, {} buildings, {} roads, {} junctions, {} rivers, {} lakes, {} rails, {} stations, {} greens",
+        world.districts.len(),
+        world.wards.len(),
+        world.buildings.len(),
+        world.roads.len(),
+        world.junctions.len(),
+        world.rivers.len(),
+        world.lakes.len(),
+        world.rails.len(),
+        world.stations.len(),
+        world.greens.len()
+    );
+    std::fs::write(output, format::write(&world))?;
     Ok(())
+}
+
+/// The order matters: ids are issued one after another, so every list ends up sorted.
+fn build(data: &extract::Extract) -> World {
+    let mut ctx = Context::new(data, &AREA);
+    areas::add(&mut ctx);
+    buildings::add(&mut ctx);
+    roads::add(&mut ctx);
+    nature::add_rivers(&mut ctx);
+    nature::add_lakes(&mut ctx);
+    transit::add_rails(&mut ctx);
+    transit::add_stations(&mut ctx);
+    nature::add_greens(&mut ctx);
+    areas::classify_districts(&mut ctx.world);
+    ctx.world
 }

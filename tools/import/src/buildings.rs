@@ -2,6 +2,8 @@
 //! smallest enclosing rectangle. Which attributes are read and which are guessed:
 //! `docs/ATTRIBUTES.md`.
 
+use crate::areas::WardIndex;
+use crate::context::Context;
 use crate::extract::{Tags, Way};
 use crate::geometry::Geometry;
 use light::geom::{Point, Polygon, Rect};
@@ -187,6 +189,19 @@ pub fn building(way: &Way, geometry: &Geometry, ward_of: impl Fn(Point) -> Optio
         condition: DEFAULT_CONDITION,
         quality: DEFAULT_QUALITY,
     })
+}
+
+/// Adds every building near the map to the world; the wards must be there already.
+pub fn add(ctx: &mut Context) {
+    let mut ways: Vec<(&i64, &Way)> = ctx.data().ways.iter().filter(|(_, w)| w.tags.get("building").is_some()).collect();
+    ways.sort_by_key(|(id, _)| **id);
+    let wards = WardIndex::new(&ctx.world);
+    for (_, way) in ways {
+        if let Some(mut b) = building(way, &ctx.geometry, |p| wards.find(p)) {
+            b.id = ctx.ids.issue();
+            ctx.world.buildings.push(b);
+        }
+    }
 }
 
 #[cfg(test)]
