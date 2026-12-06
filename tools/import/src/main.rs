@@ -10,6 +10,7 @@ mod clip;
 mod context;
 mod evidence;
 mod extract;
+mod fit;
 mod geometry;
 mod nature;
 mod project;
@@ -81,5 +82,7 @@ fn build(data: &extract::Extract) -> (World, std::collections::HashMap<buildings
     transit::add_stations(&mut ctx);
     nature::add_greens(&mut ctx);
     areas::classify_districts(&mut ctx.world);
+    let report = fit::narrow_roads_around_buildings(&mut ctx.world);
+    eprintln!("streets narrowed so that no building touches them: {} of {} (to the minimum width: {}), {:.0} m of width taken in all", report.narrowed, ctx.world.roads.len(), report.at_the_minimum, report.metres_taken);
     (ctx.world, sources)
 }

@@ -62,6 +62,15 @@ game and the tool, this file's table updated, one commit, `git push`.
 
 ## Log
 
+- S7 (asked for by the player): `fit.rs`: after buildings and roads are made, every street is narrowed so
+  that no building touches it (the same as making it a little thinner while a building touches it,
+  until none does, done in one step): the width becomes 2 x (distance to the nearest building - 0.1 m),
+  never below 2 m; lanes are reduced when their lines no longer fit; junction radii follow. Streets
+  that are narrowed per edge can show a step at a junction; the junction disc covers it. Result: 774 of
+  1844 streets narrowed, 162 of them at the minimum (buildings that stand on the street line), 2409 m
+  of width taken in all. A test in `src/examples.rs` checks that no building corner lies on a street
+  wider than the minimum. `assets/tokyo.map` made again. 8 tests in the tool.
+
 - S5: `evidence.rs`: the use of a building without a tag comes from points of interest inside its
   footprint (shops, schools, clinics, offices ...), then from the land-use area around it, then from
   the height; `Source` says which, and the tool prints the shares. `quality` is derived from use and

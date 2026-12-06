@@ -76,6 +76,26 @@ mod tests {
     }
 
     #[test]
+    fn no_building_corner_lies_on_a_street_except_where_the_street_is_as_narrow_as_it_gets() {
+        // The importer makes every street as narrow as needed that no building touches it
+        // (`tools/import/src/fit.rs`); only streets at the minimum width (2 m) may be touched.
+        let w = tokyo().unwrap();
+        let mut touching = 0;
+        for road in w.roads.iter().filter(|r| r.width_m > 2.0 + 1e-3) {
+            for b in &w.buildings {
+                let near = crate::geom::Bounds::enclosing(&road.path).inset(-(road.width_m / 2.0 + 1.0));
+                if !near.contains(b.footprint.center()) && !near.overlaps(&crate::geom::Bounds::enclosing(&b.footprint.points())) {
+                    continue;
+                }
+                if b.footprint.points().iter().any(|&c| crate::geom::distance_to_path(&road.path, c) < road.width_m / 2.0 - 0.05) {
+                    touching += 1;
+                }
+            }
+        }
+        assert_eq!(touching, 0, "{touching} building corners lie on a street that is wider than the minimum");
+    }
+
+    #[test]
     fn the_map_has_every_kind_of_use_and_streets_of_every_class() {
         use crate::world::{RoadClass, Usage};
         let w = tokyo().unwrap();
