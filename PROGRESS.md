@@ -63,3 +63,12 @@ size slider controls typical lot area (about 16 to 6,400 m²). Triangles can fit
 skewed quadrilaterals vary the building shapes. The Fields page's Map appearance switch shows the
 street-visible game map faded beneath its grid and controls. Saved maps use format version 2 for
 polygonal footprints; version 1 rectangle maps remain readable.
+
+## Tokyo from OpenStreetMap (rebuilt)
+
+The OSM import tool (`tools/import`, own Cargo workspace) was rebuilt and committed; it makes
+`assets/tokyo.map` (Marunouchi and Nihonbashi), which the game embeds and offers as "Tokyo
+(Marunouchi)" in the map picker. Documents: `docs/OSM_IMPORT.md` (method, steps S0-S6, how to run,
+known limitation: overlapping buildings) and `docs/ATTRIBUTES.md` (every attribute with its source:
+direct / derived / guessed, with measured shares; 71 % of the building uses are guessed by height).
+Next: S6 in `docs/OSM_IMPORT.md` (check PLATEAU as a source for building use and height).
