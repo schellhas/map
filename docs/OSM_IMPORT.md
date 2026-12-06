@@ -1,0 +1,66 @@
+# Making a map from OpenStreetMap (OSM)
+
+## Why this exists, and what it is not
+
+The game is meant to need no big data files. But a real city is a far better start than anything a
+random generator makes (the player judged the generated and the random-graph cities to look
+artificial), so a **one-off, offline tool** cuts a small piece out of an OSM extract and writes it as
+a Light map file (`src/world/format.rs`). The game itself never reads OSM: it loads the small text file
+(about 0.6 MB for 2 x 1.5 km), embedded in the program as an example map. The tool is a **separate Cargo
+workspace** (`tools/import`), so the game keeps its few dependencies.
+
+History: this tool was built once before and then deleted (the file `tools/import` was never
+committed). It is rebuilt here, step by step, **committed**, and documented. The data it needs
+(`data/kanto.osm.pbf`, 500 MB) is local only and ignored by git.
+
+## Licence
+
+OSM data is under the Open Database Licence (ODbL): the map must say "(c) OpenStreetMap contributors",
+and the derived map file stays open under the same licence. The README says so; do not drop it.
+
+## The piece
+
+Marunouchi and Nihonbashi, centre 35.6840 N, 139.7700 E, 2000 x 1500 m: Tokyo Station, the moat of the
+Imperial Palace, the elevated motorway over the river, old streets. Change `AREA` in
+`tools/import/src/main.rs` for another piece.
+
+## How to run (once the tool is built)
+
+```bash
+cd tools/import && cargo run --release -- ../../data/kanto.osm.pbf ../../assets/tokyo.map
+```
+
+About 15 s for the extract of Kanto. The output file is committed (`assets/tokyo.map`).
+
+## Method (what the code does)
+
+One pass over the extract (nodes, ways and relations come in this order): keep nodes near the map
+(with a margin of 600 m so shapes can be cut cleanly), ways that touch them, multipolygon and boundary
+relations whose ways are kept. Then build the world in this order (every list ends up sorted by id,
+which the lookups need): areas, buildings, roads and junctions, rivers, lakes, rails, stations,
+greens. Roads are cut at every node that two ways share, so each road runs from junction to junction
+and each junction is a node of the network.
+
+## Attributes
+
+Which attributes come from OSM, which are worked out and which are guessed: **`docs/ATTRIBUTES.md`**.
+
+## Plan and state
+
+| Step | What | State |
+|---|---|---|
+| S0 | this file and `docs/ATTRIBUTES.md` | done |
+| S1 | tool skeleton: projection, clipping, reading the extract | todo |
+| S2 | geometry helpers, roads (with junctions), buildings | todo |
+| S3 | water, green, rail and stations, areas; `main`; writes `assets/tokyo.map` | todo |
+| S4 | Tokyo as an entry of the map picker (embedded), README, licence | todo |
+| S5 | better guessing: usage from `landuse` and shop points, `quality`; check PLATEAU | todo |
+
+Rules for every step: code + tests, `cargo test` and `cargo clippy --all-targets` green in both the
+game and the tool, this file's table updated, one commit, `git push`.
+
+## Log
+
+- S0: documents written. Note: since the first version of the tool, `Building.footprint` became an
+  enum (rectangle, quadrilateral, triangle) and buildings have a `quality` field; the map format is
+  version 2. The new importer uses the shapes directly where the outline has 3 or 4 corners.
