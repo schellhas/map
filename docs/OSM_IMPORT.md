@@ -50,7 +50,7 @@ Which attributes come from OSM, which are worked out and which are guessed: **`d
 | Step | What | State |
 |---|---|---|
 | S0 | this file and `docs/ATTRIBUTES.md` | done |
-| S1 | tool skeleton: projection, clipping, reading the extract | todo |
+| S1 | tool skeleton: projection, clipping, reading the extract | done |
 | S2 | geometry helpers, roads (with junctions), buildings | todo |
 | S3 | water, green, rail and stations, areas; `main`; writes `assets/tokyo.map` | todo |
 | S4 | Tokyo as an entry of the map picker (embedded), README, licence | todo |
@@ -60,6 +60,14 @@ Rules for every step: code + tests, `cargo test` and `cargo clippy --all-targets
 game and the tool, this file's table updated, one commit, `git push`.
 
 ## Log
+
+- S1: `tools/import` (own workspace, depends on `light` by path and on `osmpbf`): `project.rs` (flat
+  projection around the centre, `Area`), `clip.rs` (cut lines and polygons at the map edge),
+  `extract.rs` (one pass over the `.osm.pbf`: nodes within 600 m of the map, ways that touch them,
+  multipolygon / boundary relations, station nodes; `Tags` with `name()`), `main.rs` (prints counts for
+  now). 12 tests. Checked on `data/kanto.osm.pbf`: 117929 nodes, 25922 ways, 382 relations, 20
+  stations (the same as in the first version). Clippy warns about unused clip functions until S2/S3
+  use them.
 
 - S0: documents written. Note: since the first version of the tool, `Building.footprint` became an
   enum (rectangle, quadrilateral, triangle) and buildings have a `quality` field; the map format is

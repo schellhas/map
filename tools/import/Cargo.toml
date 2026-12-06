@@ -1,0 +1,16 @@
+[package]
+name = "light-import"
+version = "0.1.0"
+edition = "2024"
+description = "Development tool: cuts a piece out of an OpenStreetMap extract and writes it as a Light map file"
+publish = false
+
+# A workspace of its own: the game does not depend on this tool or on its libraries.
+[workspace]
+
+[dependencies]
+light = { path = "../.." }
+osmpbf = "0.3"
+
+[profile.release]
+opt-level = 3
